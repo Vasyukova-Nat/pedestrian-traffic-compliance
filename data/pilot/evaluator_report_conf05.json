@@ -1,0 +1,22 @@
+{
+  "tp": 0,
+  "fp": 2,
+  "fn": 1,
+  "dup": 0,
+  "out_of_reference_span": 2,
+  "predicted": 4,
+  "reference": 1,
+  "precision": 0.0,
+  "recall": 0.0,
+  "tag": "conf05",
+  "diagnostic": false,
+  "spatial": "checked",
+  "annotation_protocol": "manual, blind to conf05/conf02 outputs",
+  "reference_span": [
+    131,
+    195
+  ],
+  "ref_unannotated_frames": 0,
+  "unannotated_frames_reason": "вне непрерывного размеченного фрагмента 131..195",
+  "note": "полная оценка: временная и пространственная проверка; знаменатель — только размеченные кадры эталона"
+}
