@@ -6,29 +6,33 @@ python pilot/run_pilot.py     # прогон видео, артефакты в d
 python pilot/evaluator.py     # проверки оценщика, отчёт
 ```
 
-## Фактическая конфигурация (config_pilot.py)
-- модель: `yolov8s.pt` (вес из `models/`)
-- conf = 0.2, iou = 0.7, imgsz = 640, classes = [0], трекер ByteTrack
-- gap_frames = 10 (закрытие события при потере трека)
-- min_event_frames = 5 (порог значимого события)
+## Конфигурация (config_pilot.py)
+- модель: `yolov8s.pt`, conf = 0.2 (proposed) / 0.5 (baseline), iou = 0.7,
+  imgsz = 640, classes = [0], трекер ByteTrack
+- gap_frames = 10, min_event_frames = 5
 - разметка перехода — `crosswalk_coordinates` из `config.py` (ручная)
 
 ## Исходное видео
-- `data/captured/selenium_video_15.mp4`, ~23 с, калибровочная камера,
-  непрерывно размеченный фрагмент с ручной полигональной разметкой.
+- `data/captured/selenium_video_15.mp4`, ~23 с, калибровочная камера.
 
-## Выгрузки (data/detected/pilot/)
-- `frames.csv` — по кадрам: рамки (x1,y1,x2,y2), центр, in_crosswalk, conf, track_id
-- `events.csv` — события: track_id, start_frame, end_frame, duration, close_reason
-- `notifications.csv` — уведомления (по одному на открытие события)
-- `latency.json` — mean/p50/p95/max задержки на кадр, effective_fps
-- `pilot_annotated.mp4` — видео с разметкой и статусами
-- `evaluator_report.json` — проверки оценщика
+## Выгрузки (data/pilot/)
+- `frames_<tag>.csv`, `events_<tag>.csv`, `notifications_<tag>.csv`,
+  `latency_<tag>.json`, `pilot_annotated_<tag>.mp4`
+- `evaluator_report.json`, `evaluator_report_<tag>.json`
+
+## Независимый эталон
+- Один непрерывный фрагмент: человек 3, кадры 131–195 (нарушитель вне ROI).
+- Ручная разметка, blind к выходам conf05/conf02 (`derived_from:
+  manual_reannotation`, `annotation_protocol` в `REFERENCE_EVENTS`).
+- Вне непрерывного span разметки нет: предсказания вне него получают
+  `out_of_reference_span` и не считаются FP.
+- Кадры пересечения без эталонной рамки — пропуск разметки, в знаменатель
+  пространственной проверки не входят (`ref_unannotated_frames`).
+- Оценка иллюстративная (1 событие в эталоне), не статистически значимая.
 
 ## Проверки оценщика (синтетические трассы)
-- короткое событие (< MIN_EVENT_FRAMES) — не значимое
-- граничная длительность (= MIN_EVENT_FRAMES) — значимое
-- разрыв трека — событие закрывается `track_lost`
-- повторное уведомление — одно на открытие события
-- два события одного человека — два независимых события
-- несопоставленное уведомление — пока не реализовано (по договорённости)
+Короткое/граничное событие, разрыв трека, дубли уведомлений, два события
+одного человека, связь уведомление→событие, пространственный знаменатель,
+пропуск разметки, out_of_reference_span, приоритет длительности, tie по
+row_id, конкурирующее назначение, дубли, краткое пересечение,
+несопоставленное уведомление, фильтр длительности.
