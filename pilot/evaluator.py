@@ -7,11 +7,14 @@
 Пространственный критерий:
   Пара допустима, если:
     - перекрытие по времени >= 50% длительности КАЖДОГО из событий;
-    - на ВСЕХ кадрах пересечения интервалов доля кадров, где рамка
+    - на ВСЕХ РАЗМЕЧЕННЫХ кадрах пересечения доля кадров, где рамка
       предсказания перекрывает рамку эталона при IoU >= 0.5, составляет
-      не менее 50%. Кадр пересечения без одной из рамок считается
-      НЕПОДТВЕРЖДЁННЫМ и входит в знаменатель (inter), но не в числитель.
-  Если у эталона вообще нет boxes — это диагностический режим,
+      не менее 50%.
+  Знаменатель — только кадры, где эталон РАЗМЕЧЕН. Кадры пересечения
+  без эталонной рамки — пропуск разметки, в знаменатель НЕ входят
+  (считаются отдельно как ref_unannotated_frames). Кадр с эталоном
+  без предсказания — ошибка трекера, входит в знаменатель.
+  Если у эталона вообще нет boxes — диагностический режим,
   пространственная проверка пропускается и это явно фиксируется.
 
 Назначение (алгоритм):
@@ -27,7 +30,9 @@
            перестановка одинаковых предсказаний не меняет выбор TP.
   3) Классификация: пара в назначении -> TP; предсказание без допустимых
      пар -> FP; предсказание с допустимыми парами, все проигравшие -> дубль;
-     эталон без сопоставленного TP -> FN.
+     эталон без сопоставленного TP -> FN. Предсказания, целиком лежащие
+     вне reference_span эталона, -> out_of_reference_span (не FP):
+     разметки там нет, судить не по чему.
 """
 
 import csv
@@ -67,48 +72,61 @@ def _iou(box_a, box_b):
 
 
 def spatial_ok(pred, ref, pred_boxes, ref_boxes):
-    """Число кадров пересечения интервалов, где рамки обеих сторон есть
-    и IoU >= 0.5. Знаменатель пространственной проверки — ВСЕ кадры
-    пересечения (inter), включая кадры без одной из рамок."""
+    """Возвращает (good, inter_annotated, ref_unannotated).
+    good — кадры с рамками обеих сторон и IoU >= 0.5;
+    inter_annotated — кадры пересечения, где эталон размечен (знаменатель);
+    ref_unannotated — кадры пересечения без эталонной рамки (пропуск разметки).
+    Если ref_boxes пуст/None — диагностический режим (None)."""
     if ref_boxes is None or not ref_boxes:
-        return None  # диагностический режим: проверка не выполняется
+        return None, 0, 0
     f0 = max(pred["start_frame"], ref["start_frame"])
     f1 = min(pred["end_frame"], ref["end_frame"])
     if f1 < f0:
-        return 0
+        return 0, 0, 0
     good = 0
+    inter_annotated = 0
+    ref_unannotated = 0
     for f in range(f0, f1 + 1):
         rb = ref_boxes.get(f)
+        if rb is None:
+            ref_unannotated += 1
+            continue
+        inter_annotated += 1
         pb = pred_boxes.get(f) if pred_boxes else None
-        if rb is None or pb is None:
-            # кадр пересечения без одной из рамок — не подтверждён
+        if pb is None:
+            # эталон размечен, предсказания нет — ошибка трекера
             continue
         if _iou(pb, rb) >= 0.5:
             good += 1
-    return good
+    return good, inter_annotated, ref_unannotated
 
 
 def pair_admissible(pred, ref, pred_boxes=None, ref_boxes=None):
-    """Возвращает (admissible, inter, spatial_good).
+    """Возвращает (admissible, inter, spatial_good, ref_unannotated).
     inter — длина пересечения интервалов; spatial_good — число кадров
-    пространственного подтверждения (None, если рамки эталона не заданы)."""
+    пространственного подтверждения (None, если рамки эталона не заданы);
+    ref_unannotated — кадры пересечения без эталонной рамки."""
     inter = interval_overlap(pred["start_frame"], pred["end_frame"],
                              ref["start_frame"], ref["end_frame"])
     if inter <= 0:
-        return False, 0, 0
+        return False, 0, 0, 0
     if inter < 0.5 * interval_len(pred["start_frame"], pred["end_frame"]):
-        return False, inter, 0
+        return False, inter, 0, 0
     if inter < 0.5 * interval_len(ref["start_frame"], ref["end_frame"]):
-        return False, inter, 0
+        return False, inter, 0, 0
 
-    good = spatial_ok(pred, ref, pred_boxes, ref_boxes)
+    good, inter_ann, ref_unann = spatial_ok(pred, ref, pred_boxes, ref_boxes)
     if good is None:
         # пространственная проверка не задана — только временные условия
-        return True, inter, None
-    # знаменатель — ВСЕ кадры пересечения; требование >= 0.5
-    if good / inter < 0.5:
-        return False, inter, good
-    return True, inter, good
+        return True, inter, None, 0
+    # знаменатель — только РАЗМЕЧЕННЫЕ кадры пересечения; пропуск
+    # разметки не штрафует предсказание. Если размеченных кадров нет,
+    # пространственно подтвердить нечего — опираемся на временной критерий.
+    if inter_ann == 0:
+        return True, inter, 0, ref_unann
+    if good / inter_ann < 0.5:
+        return False, inter, good, ref_unann
+    return True, inter, good, ref_unann
 
 
 def _assign(preds, refs, pred_boxes, ref_boxes):
@@ -121,7 +139,7 @@ def _assign(preds, refs, pred_boxes, ref_boxes):
     spatial = [[0] * m for _ in range(n)]
     for i, p in enumerate(preds):
         for j, r in enumerate(refs):
-            ok, _inter, good = pair_admissible(
+            ok, _inter, good, _unann = pair_admissible(
                 p, r,
                 pred_boxes.get(p["row_id"]) if pred_boxes else None,
                 ref_boxes.get(r["row_id"]) if ref_boxes else None,
@@ -185,8 +203,27 @@ def _assign(preds, refs, pred_boxes, ref_boxes):
             for i, j in best["assign"].items()}
 
 
+def _in_reference_span(pred, refs):
+    """Предсказание целиком вне объединённого span эталона -> судить не по чему."""
+    if not refs:
+        return False
+    spans = []
+    for r in refs:
+        sp = r.get("reference_span")
+        if sp is not None:
+            spans.append((int(sp[0]), int(sp[1])))
+        else:
+            spans.append((r["start_frame"], r["end_frame"]))
+    p0, p1 = pred["start_frame"], pred["end_frame"]
+    for s0, s1 in spans:
+        if interval_overlap(p0, p1, s0, s1) > 0:
+            return True
+    return False
+
+
 def classify(preds, refs, pred_boxes=None, ref_boxes=None):
-    """Классификация: TP, FP, дубли, FN. Возвращает dict со списками row_id."""
+    """Классификация: TP, FP, дубли, FN, out_of_reference_span.
+    Предсказание вне размеченного span эталона не является FP."""
     assign = _assign(preds, refs, pred_boxes, ref_boxes)
     assigned_refs = set(assign.values())
     tp_preds = set(assign.keys())
@@ -195,8 +232,12 @@ def classify(preds, refs, pred_boxes=None, ref_boxes=None):
     # допустимые пары для определения дублей
     dup = []
     fp = []
+    out_span = []
     for p in preds:
         if p["row_id"] in tp_preds:
+            continue
+        if not _in_reference_span(p, refs):
+            out_span.append(p["row_id"])
             continue
         has_adm = any(
             pair_admissible(
@@ -211,7 +252,8 @@ def classify(preds, refs, pred_boxes=None, ref_boxes=None):
         else:
             fp.append(p["row_id"])
     fn = [r["row_id"] for r in refs if r["row_id"] not in assigned_refs]
-    return {"tp": tp, "fp": fp, "dup": dup, "fn": fn}
+    return {"tp": tp, "fp": fp, "dup": dup, "fn": fn,
+            "out_of_reference_span": out_span}
 
 
 def _metrics(cls, n_pred, n_ref):
@@ -220,6 +262,7 @@ def _metrics(cls, n_pred, n_ref):
     fn = len(cls["fn"])
     return {
         "tp": tp, "fp": fp, "fn": fn, "dup": len(cls["dup"]),
+        "out_of_reference_span": len(cls["out_of_reference_span"]),
         "predicted": n_pred, "reference": n_ref,
         "precision": tp / (tp + fp) if (tp + fp) else None,
         "recall": tp / (tp + fn) if (tp + fn) else None,
@@ -405,19 +448,45 @@ def check_spatial_denominator():
     ref = _ref("A", 1, 0, 9)
     pred_boxes = {"p1": _boxes([0])}                 # рамка только на кадре 0
     ref_boxes = {"A": _boxes(range(0, 10))}          # эталон на всех 10
-    ok, inter, good = pair_admissible(pred, ref,
-                                      pred_boxes.get("p1"),
-                                      ref_boxes.get("A"))
-    assert inter == 10 and good == 1
+    ok, inter, good, unann = pair_admissible(
+        pred, ref, pred_boxes.get("p1"), ref_boxes.get("A"))
+    assert inter == 10 and good == 1 and unann == 0
     assert not ok, "1/10 не должно подтверждать пару (требуется >= 0.5)"
     # ровно половина подтверждена — пара допустима
     pred_boxes_half = {"p1": _boxes(range(0, 5))}
-    ok2, _, good2 = pair_admissible(pred, ref,
-                                    pred_boxes_half.get("p1"),
-                                    ref_boxes.get("A"))
-    assert ok2 and good2 == 5, f"5/10 должно подтверждать, получено {good2}/10"
+    ok2, _, good2, unann2 = pair_admissible(
+        pred, ref, pred_boxes_half.get("p1"), ref_boxes.get("A"))
+    assert ok2 and good2 == 5 and unann2 == 0, \
+        f"5/10 должно подтверждать, получено {good2}/10"
     return {"name": "spatial_denominator", "ok": True,
             "one_of_ten_rejected": True, "five_of_ten_accepted": True}
+
+
+def check_unannotated_not_counted():
+    # Пропуск разметки не штрафует предсказание
+    pred = _pred("p1", 1, 0, 9)
+    ref = _ref("A", 1, 0, 9)
+    pred_boxes = {"p1": _boxes(range(0, 10))}
+    ref_boxes = {"A": _boxes(range(0, 5))}
+    ok, inter, good, unann = pair_admissible(
+        pred, ref, pred_boxes.get("p1"), ref_boxes.get("A"))
+    assert inter == 10 and good == 5 and unann == 5
+    assert ok, "пропуск разметки не должен штрафовать предсказание"
+    return {"name": "unannotated_not_counted", "ok": True,
+            "inter": inter, "good": good, "ref_unannotated": unann}
+
+
+def check_out_of_reference_span():
+    # Предсказание целиком вне размеченного span — не FP, а
+    # out_of_reference_span.
+    preds = [_pred("p1", 7, 0, 10), _pred("p2", 8, 500, 510)]
+    refs = [_ref("A", 1, 100, 120)]
+    refs[0]["reference_span"] = (100, 120)
+    cls = classify(preds, refs)
+    assert cls["out_of_reference_span"] == ["p1", "p2"]
+    assert cls["fp"] == [] and cls["fn"] == ["A"]
+    return {"name": "out_of_reference_span", "ok": True,
+            "excluded": 2}
 
 
 def check_duration_priority():
@@ -490,7 +559,7 @@ def check_competing_assignment():
         "B": {f: (box_p1 if f < 5 else far) for f in range(0, 10)},
     }
 
-    # Проверим допустимость по правилу >= 0.5 от inter
+    # Проверим допустимость по правилу >= 0.5 от размеченных кадров
     ok_p1_A = pair_admissible(p1, A, pred_boxes["p1"], ref_boxes["A"])[0]
     ok_p1_B = pair_admissible(p1, B, pred_boxes["p1"], ref_boxes["B"])[0]
     ok_p2_A = pair_admissible(p2, A, pred_boxes["p2"], ref_boxes["A"])[0]
@@ -524,17 +593,23 @@ def check_short_overlap():
     # перекрытие < 50% длительности одного из событий -> не допустима
     preds = [_pred("p1", 7, 0, 100)]
     refs = [_ref("A", 1, 90, 110)]   # пересечение 11 кадров < 50% от 21
+    refs[0]["reference_span"] = (90, 110)  # явно: p1 пересекается со span
     cls = classify(preds, refs)
     assert len(cls["tp"]) == 0 and len(cls["fp"]) == 1 and len(cls["fn"]) == 1
+    assert cls["out_of_reference_span"] == []
     return {"name": "short_overlap", "ok": True}
 
 
 def check_unmatched_notification():
-    # предсказание без допустимых пар -> FP, эталон без пары -> FN
+    # предсказание без допустимых пар -> FP, эталон без пары -> FN.
     preds = [_pred("p1", 7, 0, 10)]
-    refs = [_ref("A", 1, 500, 510)]
+    refs = [_ref("A", 1, 8, 30)]          # пересечение 3 кадра < 50% от 23
+    refs[0]["reference_span"] = (0, 30)   # p1 внутри зоны разметки
     cls = classify(preds, refs)
-    assert len(cls["tp"]) == 0 and len(cls["fp"]) == 1 and len(cls["fn"]) == 1
+    assert len(cls["tp"]) == 0
+    assert len(cls["fp"]) == 1, cls
+    assert len(cls["fn"]) == 1
+    assert cls["out_of_reference_span"] == [], cls
     return {"name": "unmatched_notification", "ok": True}
 
 
@@ -636,19 +711,27 @@ def _ref_rows_and_boxes():
     """Строит refs с row_id=ref_<event_id> и словарь покадровых рамок
     эталона по этому же row_id. Формат REFERENCE_EVENTS — см.
     config_pilot.py. Если boxes отсутствуют — соответствующий ref
-    остаётся без рамок (диагностический режим)."""
+    остаётся без рамок (диагностический режим).
+    Поля протокола/span/reference копируются в ref для отчёта."""
     refs = []
     ref_boxes = {}
     for r in P.REFERENCE_EVENTS:
         eid = int(r["event_id"])
         rid = f"ref_{eid}"
-        refs.append({
+        ref = {
             "row_id": rid,
             "event_id": eid,
             "track_id": int(r["track_id"]),
             "start_frame": int(r["start_frame"]),
             "end_frame": int(r["end_frame"]),
-        })
+        }
+        if "reference_span" in r:
+            ref["reference_span"] = tuple(r["reference_span"])
+        if "annotation_protocol" in r:
+            ref["annotation_protocol"] = r["annotation_protocol"]
+        if "unannotated_frames_reason" in r:
+            ref["unannotated_frames_reason"] = r["unannotated_frames_reason"]
+        refs.append(ref)
         boxes = r.get("boxes")
         if boxes:
             ref_boxes[rid] = {int(f): tuple(map(float, b))
@@ -660,13 +743,24 @@ def _ref_rows_and_boxes():
 
 def _evaluate_tag(tag):
     """Полная оценка одной выгрузки на эталоне.
-    Возвращает dict с метриками и признаком диагностического режима,
-    если у эталона отсутствуют рамки."""
+    Возвращает dict с метриками, признаком диагностического режима,
+    протоколом разметки и учётом кадров без эталонной рамки."""
     preds, pred_boxes = load_predicted(tag)
     refs, ref_boxes = _ref_rows_and_boxes()
 
     has_boxes = [rid for rid, b in ref_boxes.items() if b]
     spatial_skipped = len(has_boxes) < len(ref_boxes)
+
+    # учёт кадров пересечения без эталонной рамки (пропуск разметки)
+    ref_unannotated = 0
+    for p in preds:
+        for r in refs:
+            _ok, _inter, _good, unann = pair_admissible(
+                p, r,
+                pred_boxes.get(p["row_id"]) if pred_boxes else None,
+                ref_boxes.get(r["row_id"]) if ref_boxes else None,
+            )
+            ref_unannotated += unann
 
     cls = classify(preds, refs, pred_boxes=pred_boxes, ref_boxes=ref_boxes)
     metrics = _metrics(cls, len(preds), len(refs))
@@ -674,9 +768,17 @@ def _evaluate_tag(tag):
         "tag": tag,
         "diagnostic": bool(spatial_skipped),
         "spatial": "skipped" if spatial_skipped else "checked",
+        "annotation_protocol": refs[0].get("annotation_protocol")
+            if refs else None,
+        "reference_span": (refs[0].get("reference_span")
+                           if refs else None),
+        "ref_unannotated_frames": ref_unannotated,
+        "unannotated_frames_reason": refs[0].get("unannotated_frames_reason")
+            if refs else None,
         "note": ("пространственная проверка пропущена для части эталона: "
                  "у соответствующих событий нет boxes" if spatial_skipped
-                 else "полная оценка: временная и пространственная проверка"),
+                 else "полная оценка: временная и пространственная проверка; "
+                      "знаменатель — только размеченные кадры эталона"),
     })
     return metrics
 
@@ -702,7 +804,8 @@ def run_checks():
                check_boundary_plus_minus_one, check_track_gap,
                check_no_duplicate_notification, check_two_events_same_person,
                check_notification_event_link,
-               check_spatial_denominator, check_duration_priority,
+               check_spatial_denominator, check_unannotated_not_counted,
+               check_out_of_reference_span, check_duration_priority,
                check_tie_by_row_id, check_competing_assignment,
                check_identical_duplicates, check_short_overlap,
                check_unmatched_notification, check_duration_filter,
