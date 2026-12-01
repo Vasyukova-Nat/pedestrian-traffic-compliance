@@ -57,9 +57,7 @@ LATENCY_JSON = os.path.join(PILOT_DIR, "latency.json")
 ANNOTATED_VIDEO = os.path.join(PILOT_DIR, "pilot_annotated.mp4")
 REPORT_JSON = os.path.join(PILOT_DIR, "evaluator_report.json")
 
-# Размеченный вручную короткий фрагмент (эталон).
-# Один непрерывный фрагмент: человек 3, кадры 131..195 (нарушитель вне ROI).
-# Разметка выполнена вручную БЕЗ показа выходов conf05/conf02 (blind).
+# Размеченный вручную короткий фрагмент (эталон)
 REFERENCE_EVENTS = [
     {
         "event_id": 3,
@@ -70,7 +68,7 @@ REFERENCE_EVENTS = [
         "derived_from": "manual_reannotation",
         # Протокол независимости эталона:
         "annotation_protocol": "manual, blind to conf05/conf02 outputs",
-        # Непрерывный размеченный диапазон; вне него эталон не задан.
+        # Непрерывный размеченный диапазон
         "reference_span": (131, 195),
         # Кадры внутри span без рамки и причина (для пространственной проверки):
         "unannotated_frames": {},
