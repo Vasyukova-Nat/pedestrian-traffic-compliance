@@ -174,8 +174,15 @@
       "details": [
         "ratio_of_sums_example",
         "conditional_achievable",
-        "mixed_empty_nonempty"
+        "mixed_empty_nonempty",
+        "two_null_models_separated"
       ]
+    },
+    {
+      "name": "two_null_models_separated",
+      "ok": true,
+      "ci_role": "confirmatory_weak_h0",
+      "p_role": "exploratory"
     }
   ],
   "reference": {
