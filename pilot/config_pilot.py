@@ -34,15 +34,19 @@ TORCH_NUM_THREADS = 8
 # прежде чем событие считается закрытым по потере трека
 GAP_FRAMES = 10
 
-# Минимальная длительность события (кадры), чтобы считать его значимым.
-# Для отладки: 5 кадров при 20 FPS = 0.25 с (не путать с основным 2 с).
+# Отладочный порог длительности события (кадры).
+# Для отладки: 5 кадров при 20 FPS = 0.25 с
 MIN_EVENT_FRAMES = 5
+
+MAIN_MIN_EVENT_SECONDS = 2.0 # основное правило: событие значимо, если длительность >= 2.0 с
 
 # ----- Замеры задержки -----
 # Прогрев: первые кадры не входят в измеряемые (JIT/кэш/аллокаторы).
 WARMUP_FRAMES = 10
 # Минимум измеряемых кадров для завершённой проверки ограничения 200 мс.
 MIN_MEASURED_FRAMES = 300
+# Допуск по задержке (мс): p95 И max должны быть <= лимита.
+LATENCY_LIMIT_MS = 200.0
 
 # Калибровочная камера / исходное видео
 SOURCE_VIDEO = VIDEO_PATH
@@ -171,63 +175,104 @@ def run_paths(tag):
 
 # Каноническая процедура выбора конфигурации
 def select_configuration(candidates):
+    """Выбор конфигурации по правилу:
+      - допуск 200 мс: p95 И max <= LATENCY_LIMIT_MS;
+      - максимизация (recall, precision, -fp_count);
+      - при полном равенстве метрик — устойчивый МИНИМУМ по полному
+        config_id = (architecture, imgsz, conf), не зависящий от порядка строк;
+      - требуются определённые recall, precision и итоговый conf,
+        иначе статус fallback (proposed не назначается).
+    """
     if not candidates:
         return {"status": "none", "architecture": None, "imgsz": None,
-                "conf": None, "reason": "нет кандидатов"}
+                "conf": None, "config_id": None, "reason": "нет кандидатов"}
 
     passed = [c for c in candidates
               if c.get("latency_p95_ms") is not None
               and c.get("latency_max_ms") is not None
-              and c["latency_p95_ms"] <= 200.0
-              and c["latency_max_ms"] <= 200.0]
+              and c["latency_p95_ms"] <= LATENCY_LIMIT_MS
+              and c["latency_max_ms"] <= LATENCY_LIMIT_MS]
     if not passed:
         return {"status": "none", "architecture": None, "imgsz": None,
-                "conf": None,
+                "conf": None, "config_id": None,
                 "reason": "ни один кандидат не прошёл ограничение 200 мс"}
 
-    def _key_pair(c):
-        # лексикографическая максимизация; None метрики — худший случай
-        r = c.get("recall")
-        p = c.get("precision")
-        return (
-            r if r is not None else float("-inf"),
-            p if p is not None else float("-inf"),
-            -int(c.get("fp_count", 0)),
-            -float(c["latency_p95_ms"]),
-            # для детерминизма при полном равенстве — меньший (arch, imgsz)
-            (-ord(c["architecture"][0]) if c.get("architecture") else 0,
-             -int(c.get("imgsz", 0))),
-        )
+    def _conf_of(c):
+        """Выбор conf внутри кандидата по (recall, precision, fp, p95),
+        затем по conf. Возвращает dict или None."""
+        confs = c.get("conf_candidates") or []
+        if not confs:
+            return None
 
-    best = max(passed, key=_key_pair)
-
-    # определённость метрик на эталоне
-    if best.get("precision") is None or best.get("recall") is None:
-        return {"status": "fallback",
-                "architecture": best.get("architecture"),
-                "imgsz": best.get("imgsz"), "conf": None,
-                "reason": "метрики на эталоне не определены; proposed не назначается"}
-
-    # выбор conf для выбранной пары по тем же приоритетам
-    confs = best.get("conf_candidates") or []
-    conf = None
-    if confs:
-        def _key_conf(c):
-            r = c.get("recall"); p = c.get("precision")
+        def _key_conf(x):
+            r = x.get("recall"); p = x.get("precision")
             return (
                 r if r is not None else float("-inf"),
                 p if p is not None else float("-inf"),
-                -int(c.get("fp_count", 0)),
-                -float(c.get("latency_p95_ms", float("inf"))),
-                -float(c.get("conf", 0.0)),
+                -int(x.get("fp_count", 0)),
+                -float(x.get("latency_p95_ms", float("inf"))),
+                -float(x.get("conf", 0.0)),
             )
-        conf = max(confs, key=_key_conf).get("conf")
+        return max(confs, key=_key_conf)
+
+    def _cid(c, conf):
+        """Полный идентификатор конфигурации: (arch, imgsz, conf).
+        conf=None недопустим (см. проверки ниже)."""
+        return (c.get("architecture"), int(c.get("imgsz", 0)),
+                float(conf) if conf is not None else None)
+
+    def _defined(c):
+        conf = _conf_of(c)
+        return (c.get("recall") is not None
+                and c.get("precision") is not None
+                and conf is not None
+                and conf.get("conf") is not None)
+
+    # 1) среди прошедших допуск и с определёнными метриками — лучший
+    defined = [c for c in passed if _defined(c)]
+    if not defined:
+        return {"status": "fallback",
+                "architecture": None, "imgsz": None,
+                "conf": None, "config_id": None,
+                "reason": "метрики/conf на эталоне не определены; "
+                          "proposed не назначается"}
+
+    # 2) сначала максимизируем метрики, затем при ПОЛНОМ равенстве
+    #    берём лексикографически МИНИМАЛЬНЫЙ полный config_id
+    #    (устойчиво к порядку строк)
+    def _metric_key(c):
+        conf = _conf_of(c)
+        return (
+            c["recall"],
+            c["precision"],
+            -int(c.get("fp_count", 0)),
+            # при равенстве метрик — меньший conf предпочтителен
+            -float(conf["conf"]),
+        )
+
+    best_metric = max(defined, key=_metric_key)
+    best_mkey = _metric_key(best_metric)
+    tied = [c for c in defined if _metric_key(c) == best_mkey]
+    best = min(tied, key=lambda c: _cid(c, _conf_of(c)["conf"]))
+
+    best_conf = _conf_of(best)
+    conf_val = best_conf["conf"]
+    cid = _cid(best, conf_val)
+
+    # 3) итоговая конфигурация должна быть определена и проходить допуск
+    if conf_val is None or cid[0] is None or cid[1] is None:
+        return {"status": "fallback",
+                "architecture": best.get("architecture"),
+                "imgsz": best.get("imgsz"), "conf": None,
+                "config_id": None,
+                "reason": "итоговый conf не определён; proposed не назначается"}
 
     return {"status": "selected",
-            "architecture": best.get("architecture"),
-            "imgsz": best.get("imgsz"),
-            "conf": conf,
-            "reason": "выбрана пара с максимальным recall при ограничении 200 мс"}
+            "architecture": cid[0], "imgsz": cid[1], "conf": cid[2],
+            "config_id": cid,
+            "reason": "выбрана конфигурация с максимальным recall "
+                      "при допуске 200 мс (p95 и max); при полном "
+                      "равенстве — минимальный полный config_id"}
 
 
 os.makedirs(PILOT_DIR, exist_ok=True)

@@ -626,6 +626,139 @@ def check_duration_filter():
             "filtered_out": len(preds_raw) - len(preds)}
 
 
+# ---------- Проверки селектора конфигурации ----------
+
+def _cand(arch, imgsz, p95, mx, recall, precision, fp_count=0,
+          conf_candidates=None):
+    return {
+        "architecture": arch, "imgsz": imgsz,
+        "latency_p95_ms": p95, "latency_max_ms": mx,
+        "recall": recall, "precision": precision,
+        "fp_count": fp_count,
+        "conf_candidates": conf_candidates if conf_candidates is not None else [
+            {"conf": 0.2, "recall": recall, "precision": precision,
+             "fp_count": fp_count, "latency_p95_ms": p95},
+        ],
+    }
+
+
+def check_selector_rejects_over_limit():
+    # p95 > 200 и max > 200 — кандидат не проходит допуск
+    cands = [_cand("yolov8s", 640, 250.0, 300.0, 0.9, 0.9)]
+    res = P.select_configuration(cands)
+    assert res["status"] == "none", res
+    return {"name": "selector_rejects_over_limit", "ok": True,
+            "status": res["status"]}
+
+
+def check_selector_requires_defined_conf():
+    # recall/precision определены, но conf_candidates пуст / conf=None —
+    # proposed не назначается (fallback, не selected)
+    c = _cand("yolov8s", 640, 100.0, 120.0, 0.9, 0.8, conf_candidates=[])
+    res = P.select_configuration([c])
+    assert res["status"] == "fallback", res
+    assert res["conf"] is None, res
+    return {"name": "check_selector_requires_defined_conf", "ok": True,
+            "status": res["status"], "conf": res["conf"]}
+
+
+def check_selector_stable_tie():
+    # Полное равенство метрик и задержки, разные arch — выбор должен
+    # быть устойчив к порядку строк (лексикографически минимальный
+    # config_id по полному идентификатору)
+    c1 = _cand("yolov8s", 640, 100.0, 120.0, 0.9, 0.8)
+    c2 = _cand("yolov8n", 640, 100.0, 120.0, 0.9, 0.8)
+    r1 = P.select_configuration([c1, c2])
+    r2 = P.select_configuration([c2, c1])
+    assert r1["status"] == "selected" and r2["status"] == "selected"
+    assert r1["config_id"] == r2["config_id"], (r1["config_id"],
+                                                 r2["config_id"])
+    # устойчивый ключ: минимальный полный config_id
+    assert r1["config_id"] == ("yolov8n", 640, 0.2), r1["config_id"]
+    return {"name": "selector_stable_tie", "ok": True,
+            "config_id": list(r1["config_id"])}
+
+
+def check_selector_accepts_under_limit():
+    # p95 и max <= 200 — кандидат проходит, conf определён
+    c = _cand("yolov8n", 640, 150.0, 180.0, 0.8, 0.7)
+    res = P.select_configuration([c])
+    assert res["status"] == "selected", res
+    assert res["conf"] == 0.2, res
+    return {"name": "selector_accepts_under_limit", "ok": True,
+            "status": res["status"], "conf": res["conf"]}
+
+
+# ---------- Проверки основного правила двух секунд ----------
+
+def check_main_rule_two_seconds():
+    # Основное правило: K_main = round(fps * 2.0). Проверяем достижение
+    # двух секунд и разрыв непрерывности на синтетической трассе.
+    fps = 20.0
+    k_main = int(round(fps * P.MAIN_MIN_EVENT_SECONDS))
+    assert k_main == 40, k_main
+
+    # Непрерывное событие ровно K_main кадров вне ROI -> подтверждается
+    spec_cont = [(1, True)] + [(1, False)] * (k_main - 1) + [(1, True)]
+    log_cont = run_event_log(_trace(spec_cont), gap_frames=100,
+                             min_frames=k_main)
+    assert len(_opens(log_cont, 1)) == 1
+
+    # Непрерывное событие K_main-1 кадров вне ROI -> не подтверждается
+    spec_short = [(1, True)] + [(1, False)] * (k_main - 2) + [(1, True)]
+    log_short = run_event_log(_trace(spec_short), gap_frames=100,
+                              min_frames=k_main)
+    assert _opens(log_short, 1) == []
+
+    # Разрыв непрерывности: два фрагмента по K_main-1 кадров вне ROI,
+    # между ними пропуск трека длиннее gap_frames -> событие рвётся по
+    # track_lost, ни один фрагмент не достигает K_main -> нет event_open.
+    gap = 3
+    spec_gap = ([(1, True)] + [(1, False)] * (k_main - 2)
+                + [(-1, False)] * gap + [(1, False)] * (k_main - 2)
+                + [(1, True)])
+    log_gap = EventLog(gap_frames=2, min_event_frames=k_main)
+    for i, (tid, in_cw) in enumerate(spec_gap):
+        if tid == -1:
+            log_gap.update(i, [])
+        else:
+            log_gap.update(i, [(tid, (0.0, 0.0), in_cw)])
+    log_gap.finalize(len(spec_gap) - 1)
+    assert _opens(log_gap, 1) == [], _opens(log_gap, 1)
+    lost = [e for e in log_gap.events if e.close_reason == "track_lost"]
+    assert len(lost) == 1 and lost[0].duration == k_main - 1, \
+        [(e.close_reason, e.duration) for e in log_gap.events]
+
+    return {"name": "main_rule_two_seconds", "ok": True,
+            "fps": fps, "k_main": k_main,
+            "synthetic_opens_continuous": 1,
+            "synthetic_opens_with_gap": 0}
+
+
+def check_main_rule_gap_frames():
+    # Роль GAP_FRAMES: пропуск трека длиннее gap_frames рвёт событие,
+    # длительность считается по реально наблюдавшимся кадрам вне ROI,
+    # и каждый фрагмент не достигает K_main по отдельности.
+    k_main = int(round(20.0 * P.MAIN_MIN_EVENT_SECONDS))
+    gap = 3
+    spec = ([(1, True)] + [(1, False)] * (k_main - 2)
+            + [(-1, False)] * gap + [(1, False)] * (k_main - 2)
+            + [(1, True)])
+    log = EventLog(gap_frames=2, min_event_frames=k_main)
+    for i, (tid, in_cw) in enumerate(spec):
+        if tid == -1:
+            log.update(i, [])
+        else:
+            log.update(i, [(tid, (0.0, 0.0), in_cw)])
+    log.finalize(len(spec) - 1)
+    durations = [e.duration for e in log.events if e.track_id == 1]
+    # два независимых фрагмента по k_main-1 кадров вне ROI
+    assert durations == [k_main - 1, k_main - 1], durations
+    assert _opens(log, 1) == [], _opens(log, 1)
+    return {"name": "main_rule_gap_frames", "ok": True, "k": k_main,
+            "durations": durations}
+
+
 # ---------- Оценка на эталоне (полный путь) ----------
 
 def _read_notifications(path):
@@ -809,6 +942,12 @@ def run_checks():
                check_tie_by_row_id, check_competing_assignment,
                check_identical_duplicates, check_short_overlap,
                check_unmatched_notification, check_duration_filter,
+               check_selector_rejects_over_limit,
+               check_selector_requires_defined_conf,
+               check_selector_stable_tie,
+               check_selector_accepts_under_limit,
+               check_main_rule_two_seconds,
+               check_main_rule_gap_frames,
                _check_example_runs):
         try:
             results.append(fn())
@@ -831,8 +970,11 @@ def main():
                 "lost_track_buffer": P.LOST_TRACK_BUFFER,
             },
             "gap_frames": P.GAP_FRAMES,
-            "min_event_frames": P.MIN_EVENT_FRAMES,
-            "note": "сокращённая ветвь с единым conf, без размерного фильтра",
+            "debug_min_event_frames": P.MIN_EVENT_FRAMES,
+            "main_min_event_seconds": P.MAIN_MIN_EVENT_SECONDS,
+            "latency_limit_ms": P.LATENCY_LIMIT_MS,
+            "note": "сокращённая ветвь с единым conf, без размерного фильтра; "
+                    "основное правило 2 с отдельно от отладочного порога",
         },
         "checks": checks,
         "reference": evaluate_on_reference(),

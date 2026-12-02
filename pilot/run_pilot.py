@@ -15,8 +15,10 @@ meets_min_measured показывает, достигнут ли MIN_MEASURED_FR
 этого замеры считаются отладочными, а не завершённой проверкой 200 мс.
 
 Счётчики этапов:
-  - after_conf: боксы, прошедшие порог уверенности (до NMS модели
-    недоступны как отдельный этап, поэтому after_conf = боксы после порога);
+  - after_conf_threshold: боксы после порога уверенности. Это НЕ
+    отдельный замер «до NMS»: промежуточный выход модели до NMS
+    Ultralytics не отдаёт, поэтому этап фиксируется как «после порога»
+    и НЕ выдаётся за отдельный замер до NMS;
   - after_nms: выход модели после NMS (то, что вернул Ultralytics);
   - assoc_candidates: число детекций на входе трекера (кандидаты
     ассоциации), а не раздельные группы ассоциации;
@@ -68,15 +70,20 @@ def run_one(tag, conf):
     h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
     frame_rate = int(round(fps))
+    # Основной порог двух секунд в кадрах от фактического FPS
+    k_main = int(round(fps * P.MAIN_MIN_EVENT_SECONDS))
 
     out = cv2.VideoWriter(paths["annotated"], cv2.VideoWriter_fourcc(*"mp4v"),
                           fps, (w, h))
 
     tracker = _make_tracker(frame_rate)
+    # Отладочный журнал (MIN_EVENT_FRAMES) — как раньше
     event_log = EventLog(P.GAP_FRAMES, P.MIN_EVENT_FRAMES)
+    # Основной журнал (K_main = 2 с) — отдельно, чтобы не смешивать
+    event_log_main = EventLog(P.GAP_FRAMES, k_main)
     # измеряемые замеры (без прогрева)
     model_ms, mt_ms, ntf_ms = [], [], []
-    stage_counts = {"after_conf": 0, "after_nms": 0,
+    stage_counts = {"after_conf_threshold": 0, "after_nms": 0,
                     "after_tracker": 0, "assoc_candidates": 0}
 
     with open(paths["frames"], "w", newline="", encoding="utf-8") as f:
@@ -98,11 +105,12 @@ def run_one(tag, conf):
             res = results[0]
             # after_nms: выход модели после NMS (то, что вернул Ultralytics)
             n_after_nms = len(res.boxes)
-            # after_conf: боксы, прошедшие порог уверенности. Отдельного
-            # «до NMS модели» этапа нет; фиксируем честно как после порога.
+            # after_conf_threshold: боксы после порога уверенности.
+            # Отдельного замера «до NMS модели» нет; честно фиксируем
+            # как «после порога», не выдавая за этап до NMS.
             confs = res.boxes.conf
             n_after_conf = int((confs >= conf).sum()) if confs is not None else 0
-            stage_counts["after_conf"] += n_after_conf
+            stage_counts["after_conf_threshold"] += n_after_conf
             stage_counts["after_nms"] += n_after_nms
 
             detections = sv.Detections.from_ultralytics(res)
@@ -126,8 +134,9 @@ def run_one(tag, conf):
                 frame_rows.append((int(track_id), (cx, cy), in_cw,
                                    xyxy, conf_val))
 
-            event_log.update(frame_idx,
-                             [(t, c, in_cw) for t, c, in_cw, _, _ in frame_rows])
+            dets_light = [(t, c, in_cw) for t, c, in_cw, _, _ in frame_rows]
+            event_log.update(frame_idx, dets_light)
+            event_log_main.update(frame_idx, dets_light)
             t3 = time.perf_counter()
 
             # прогрев: первые WARMUP_FRAMES не входят в статистику
@@ -150,13 +159,17 @@ def run_one(tag, conf):
     out.release()
 
     event_log.finalize(frame_idx - 1)
+    event_log_main.finalize(frame_idx - 1)
     _write_events(event_log, paths)
+    _write_events_main(event_log_main, paths)
     _write_latency(model_ms, mt_ms, ntf_ms, fps, frame_rate,
                    stage_counts, paths)
 
     print(f"[{tag}] conf={conf}: кадров {frame_idx}, "
-          f"событий {len(event_log.events)}, "
-          f"значимых {len(event_log.significant_events())}")
+          f"событий(debug) {len(event_log.events)}, "
+          f"значимых(debug) {len(event_log.significant_events())}, "
+          f"событий(main 2s) {len(event_log_main.events)}, "
+          f"значимых(main 2s) {len(event_log_main.significant_events())}")
     print(f"[{tag}] артефакты: {paths['dir']}")
 
 
@@ -202,6 +215,26 @@ def _write_events(event_log, paths):
             writer.writerow(row)
 
 
+def _write_events_main(event_log_main, paths):
+    """Основной журнал (2 с) в отдельные файлы, чтобы не смешивать
+    с отладочным порогом."""
+    ev_path = paths["events"].replace(".csv", "_main.csv")
+    nt_path = paths["notifications"].replace(".csv", "_main.csv")
+    with open(ev_path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["event_id", "track_id", "start_frame", "end_frame",
+                         "duration", "close_reason"])
+        for ev in event_log_main.events:
+            d = ev.as_dict()
+            writer.writerow([d["event_id"], d["track_id"], d["start_frame"],
+                             d["end_frame"], d["duration"], d["close_reason"]])
+    with open(nt_path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["frame", "track_id", "kind", "event_id"])
+        for row in event_log_main.notifications:
+            writer.writerow(row)
+
+
 def _write_latency(model_ms, mt_ms, ntf_ms, fps, frame_rate,
                    stage_counts, paths):
     def stats(arr):
@@ -222,6 +255,7 @@ def _write_latency(model_ms, mt_ms, ntf_ms, fps, frame_rate,
         "measured_frames": int(measured_frames),
         "min_measured_frames": int(P.MIN_MEASURED_FRAMES),
         "meets_min_measured": bool(measured_frames >= P.MIN_MEASURED_FRAMES),
+        "latency_limit_ms": float(P.LATENCY_LIMIT_MS),
         "model_call_ms": stats(model_ms),
         "model_plus_tracker_ms": stats(mt_ms),
         "notify_ms": stats(ntf_ms),
@@ -237,8 +271,10 @@ def _write_latency(model_ms, mt_ms, ntf_ms, fps, frame_rate,
             float(1000.0 / np.mean(mt_ms)) if mt_ms and np.mean(mt_ms) else None
         ),
         "stage_counts": stage_counts,
-        "stage_counts_note": "after_conf — боксы после порога уверенности; "
-                             "after_nms — выход модели после NMS; "
+        "stage_counts_note": "after_conf_threshold — боксы после порога "
+                             "уверенности; отдельного замера «до NMS» нет "
+                             "(промежуточный выход модели до NMS Ultralytics "
+                             "не отдаёт); after_nms — выход модели после NMS; "
                              "assoc_candidates — вход трекера (кандидаты "
                              "ассоциации, не раздельные группы); "
                              "after_tracker — выход трекера",
