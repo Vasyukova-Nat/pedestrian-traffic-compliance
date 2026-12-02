@@ -698,25 +698,25 @@ def check_main_rule_two_seconds():
     k_main = int(round(fps * P.MAIN_MIN_EVENT_SECONDS))
     assert k_main == 40, k_main
 
-    # Непрерывное событие ровно K_main кадров вне ROI -> подтверждается
-    spec_cont = [(1, True)] + [(1, False)] * (k_main - 1) + [(1, True)]
+    # Ровно K_main кадров вне ROI подряд -> подтверждается
+    spec_cont = [(1, False)] * k_main
     log_cont = run_event_log(_trace(spec_cont), gap_frames=100,
                              min_frames=k_main)
-    assert len(_opens(log_cont, 1)) == 1
+    assert len(_opens(log_cont, 1)) == 1, _opens(log_cont, 1)
 
-    # Непрерывное событие K_main-1 кадров вне ROI -> не подтверждается
-    spec_short = [(1, True)] + [(1, False)] * (k_main - 2) + [(1, True)]
+    # K_main - 1 кадров вне ROI -> не подтверждается
+    spec_short = [(1, False)] * (k_main - 1)
     log_short = run_event_log(_trace(spec_short), gap_frames=100,
                               min_frames=k_main)
-    assert _opens(log_short, 1) == []
+    assert _opens(log_short, 1) == [], _opens(log_short, 1)
 
-    # Разрыв непрерывности: два фрагмента по K_main-1 кадров вне ROI,
+    # Разрыв непрерывности: два фрагмента по K_main - 1 кадров вне ROI,
     # между ними пропуск трека длиннее gap_frames -> событие рвётся по
     # track_lost, ни один фрагмент не достигает K_main -> нет event_open.
     gap = 3
-    spec_gap = ([(1, True)] + [(1, False)] * (k_main - 2)
-                + [(-1, False)] * gap + [(1, False)] * (k_main - 2)
-                + [(1, True)])
+    spec_gap = ([(1, False)] * (k_main - 1)
+                + [(-1, False)] * gap
+                + [(1, False)] * (k_main - 1))
     log_gap = EventLog(gap_frames=2, min_event_frames=k_main)
     for i, (tid, in_cw) in enumerate(spec_gap):
         if tid == -1:
@@ -741,9 +741,9 @@ def check_main_rule_gap_frames():
     # и каждый фрагмент не достигает K_main по отдельности.
     k_main = int(round(20.0 * P.MAIN_MIN_EVENT_SECONDS))
     gap = 3
-    spec = ([(1, True)] + [(1, False)] * (k_main - 2)
-            + [(-1, False)] * gap + [(1, False)] * (k_main - 2)
-            + [(1, True)])
+    spec = ([(1, False)] * (k_main - 1)
+            + [(-1, False)] * gap
+            + [(1, False)] * (k_main - 1))
     log = EventLog(gap_frames=2, min_event_frames=k_main)
     for i, (tid, in_cw) in enumerate(spec):
         if tid == -1:
@@ -752,7 +752,7 @@ def check_main_rule_gap_frames():
             log.update(i, [(tid, (0.0, 0.0), in_cw)])
     log.finalize(len(spec) - 1)
     durations = [e.duration for e in log.events if e.track_id == 1]
-    # два независимых фрагмента по k_main-1 кадров вне ROI
+    # два независимых фрагмента по k_main - 1 кадров вне ROI
     assert durations == [k_main - 1, k_main - 1], durations
     assert _opens(log, 1) == [], _opens(log, 1)
     return {"name": "main_rule_gap_frames", "ok": True, "k": k_main,

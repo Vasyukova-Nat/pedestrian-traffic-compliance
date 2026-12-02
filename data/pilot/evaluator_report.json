@@ -150,14 +150,21 @@
       "conf": 0.2
     },
     {
-      "name": "check_main_rule_two_seconds",
-      "ok": false,
-      "error": ""
+      "name": "main_rule_two_seconds",
+      "ok": true,
+      "fps": 20.0,
+      "k_main": 40,
+      "synthetic_opens_continuous": 1,
+      "synthetic_opens_with_gap": 0
     },
     {
-      "name": "check_main_rule_gap_frames",
-      "ok": false,
-      "error": "[38, 38]"
+      "name": "main_rule_gap_frames",
+      "ok": true,
+      "k": 40,
+      "durations": [
+        39,
+        39
+      ]
     },
     {
       "name": "stats_bootstrap_example",
