@@ -1,0 +1,5 @@
+frame,track_id,kind,event_id
+8,1,event_candidate,1
+51,2,event_candidate,2
+146,3,event_candidate,3
+178,3,event_candidate,4

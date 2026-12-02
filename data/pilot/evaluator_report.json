@@ -14,8 +14,10 @@
       "lost_track_buffer": 30
     },
     "gap_frames": 10,
-    "min_event_frames": 5,
-    "note": "сокращённая ветвь с единым conf, без размерного фильтра"
+    "debug_min_event_frames": 5,
+    "main_min_event_seconds": 2.0,
+    "latency_limit_ms": 200.0,
+    "note": "сокращённая ветвь с единым conf, без размерного фильтра; основное правило 2 с отдельно от отладочного порога"
   },
   "checks": [
     {
@@ -120,6 +122,42 @@
       "name": "duration_filter",
       "ok": true,
       "filtered_out": 1
+    },
+    {
+      "name": "selector_rejects_over_limit",
+      "ok": true,
+      "status": "none"
+    },
+    {
+      "name": "check_selector_requires_defined_conf",
+      "ok": true,
+      "status": "fallback",
+      "conf": null
+    },
+    {
+      "name": "selector_stable_tie",
+      "ok": true,
+      "config_id": [
+        "yolov8n",
+        640,
+        0.2
+      ]
+    },
+    {
+      "name": "selector_accepts_under_limit",
+      "ok": true,
+      "status": "selected",
+      "conf": 0.2
+    },
+    {
+      "name": "check_main_rule_two_seconds",
+      "ok": false,
+      "error": ""
+    },
+    {
+      "name": "check_main_rule_gap_frames",
+      "ok": false,
+      "error": "[38, 38]"
     },
     {
       "name": "stats_bootstrap_example",
