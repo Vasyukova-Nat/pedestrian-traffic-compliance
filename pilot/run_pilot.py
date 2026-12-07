@@ -79,8 +79,10 @@ def run_one(tag, conf):
     tracker = _make_tracker(frame_rate)
     # Отладочный журнал (MIN_EVENT_FRAMES) — как раньше
     event_log = EventLog(P.GAP_FRAMES, P.MIN_EVENT_FRAMES)
-    # Основной журнал (K_main = 2 с) — отдельно, чтобы не смешивать
-    event_log_main = EventLog(P.GAP_FRAMES, k_main)
+    # Основной журнал (K_main = 2 с) — отдельно, чтобы не смешивать.
+    # Подтверждение по K_main ПОСЛЕДОВАТЕЛЬНЫХ наблюдений вне ROI:
+    # пропуск наблюдения сбрасывает накопление
+    event_log_main = EventLog(P.GAP_FRAMES, k_main, consecutive_only=True)
     # измеряемые замеры (без прогрева)
     model_ms, mt_ms, ntf_ms = [], [], []
     stage_counts = {"after_conf_threshold": 0, "after_nms": 0,

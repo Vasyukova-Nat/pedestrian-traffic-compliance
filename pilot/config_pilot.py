@@ -38,7 +38,8 @@ GAP_FRAMES = 10
 # Для отладки: 5 кадров при 20 FPS = 0.25 с
 MIN_EVENT_FRAMES = 5
 
-MAIN_MIN_EVENT_SECONDS = 2.0 # основное правило: событие значимо, если длительность >= 2.0 с
+MAIN_MIN_EVENT_SECONDS = 2.0 # основное правило: K_main = round(fps * 2.0)
+                             # ПОСЛЕДОВАТЕЛЬНЫХ наблюдений вне ROI;
 
 # ----- Замеры задержки -----
 # Прогрев: первые кадры не входят в измеряемые (JIT/кэш/аллокаторы).
@@ -176,7 +177,9 @@ def run_paths(tag):
 # Каноническая процедура выбора конфигурации
 def select_configuration(candidates):
     """Выбор конфигурации по правилу:
-      - допуск 200 мс: p95 И max <= LATENCY_LIMIT_MS;
+      - допуск 200 мс: p95 И max <= LATENCY_LIMIT_MS; проверяется и на
+        уровне пары «архитектура-imgsz», и у итогового conf — conf с
+        p95 или max выше лимита не проходит отбор и proposed не назначается;
       - максимизация (recall, precision, -fp_count);
       - при полном равенстве метрик — устойчивый МИНИМУМ по полному
         config_id = (architecture, imgsz, conf), не зависящий от порядка строк;
@@ -199,9 +202,19 @@ def select_configuration(candidates):
 
     def _conf_of(c):
         """Выбор conf внутри кандидата по (recall, precision, fp, p95),
-        затем по conf. Возвращает dict или None."""
+        затем по conf. Возвращает dict или None. Допуск 200 мс применяется
+        и к итоговому conf: до выбора отсеиваются conf с p95 или max выше
+        лимита, поэтому недопустимый вариант не назначается proposed."""
         confs = c.get("conf_candidates") or []
         if not confs:
+            return None
+
+        admissible = [x for x in confs
+                      if x.get("latency_p95_ms") is not None
+                      and x.get("latency_max_ms") is not None
+                      and x["latency_p95_ms"] <= LATENCY_LIMIT_MS
+                      and x["latency_max_ms"] <= LATENCY_LIMIT_MS]
+        if not admissible:
             return None
 
         def _key_conf(x):
@@ -213,7 +226,7 @@ def select_configuration(candidates):
                 -float(x.get("latency_p95_ms", float("inf"))),
                 -float(x.get("conf", 0.0)),
             )
-        return max(confs, key=_key_conf)
+        return max(admissible, key=_key_conf)
 
     def _cid(c, conf):
         """Полный идентификатор конфигурации: (arch, imgsz, conf).
@@ -234,8 +247,8 @@ def select_configuration(candidates):
         return {"status": "fallback",
                 "architecture": None, "imgsz": None,
                 "conf": None, "config_id": None,
-                "reason": "метрики/conf на эталоне не определены; "
-                          "proposed не назначается"}
+                "reason": "метрики/conf на эталоне не определены или итоговый "
+                          "conf не прошёл допуск 200 мс; proposed не назначается"}
 
     # 2) сначала максимизируем метрики, затем при ПОЛНОМ равенстве
     #    берём лексикографически МИНИМАЛЬНЫЙ полный config_id

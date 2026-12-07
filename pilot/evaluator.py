@@ -282,8 +282,8 @@ def _trace(frames_spec):
     return out
 
 
-def run_event_log(trace, gap_frames, min_frames):
-    log = EventLog(gap_frames, min_frames)
+def run_event_log(trace, gap_frames, min_frames, consecutive_only=False):
+    log = EventLog(gap_frames, min_frames, consecutive_only=consecutive_only)
     for frame_idx, dets in trace:
         log.update(frame_idx, dets)
     if trace:
@@ -641,7 +641,8 @@ def _cand(arch, imgsz, p95, mx, recall, precision, fp_count=0,
         "fp_count": fp_count,
         "conf_candidates": conf_candidates if conf_candidates is not None else [
             {"conf": 0.2, "recall": recall, "precision": precision,
-             "fp_count": fp_count, "latency_p95_ms": p95},
+             "fp_count": fp_count,
+             "latency_p95_ms": p95, "latency_max_ms": mx},
         ],
     }
 
@@ -693,11 +694,40 @@ def check_selector_accepts_under_limit():
             "status": res["status"], "conf": res["conf"]}
 
 
+def check_selector_conf_latency_limit():
+    # Допуск 200 мс у итоговой конфигурации с выбранным conf: пара
+    # «архитектура-imgsz» по задержке в норме (p95 = 150, max = 180 мс),
+    # но у единственного conf p95 = 250 мс и max = 300 мс — итоговая
+    # конфигурация недопустима и proposed не назначается (не selected).
+    c = _cand("yolov8s", 640, 150.0, 180.0, 0.9, 0.8,
+              conf_candidates=[
+                  {"conf": 0.2, "recall": 0.9, "precision": 0.8,
+                   "fp_count": 0,
+                   "latency_p95_ms": 250.0, "latency_max_ms": 300.0},
+              ])
+    res = P.select_configuration([c])
+    assert res["status"] != "selected", res
+    assert res["status"] == "fallback", res
+    assert res["conf"] is None, res
+    # Контраст: тот же conf при задержке в норме назначается
+    c2 = _cand("yolov8s", 640, 150.0, 180.0, 0.9, 0.8,
+               conf_candidates=[
+                   {"conf": 0.2, "recall": 0.9, "precision": 0.8,
+                    "fp_count": 0,
+                    "latency_p95_ms": 150.0, "latency_max_ms": 180.0},
+               ])
+    res2 = P.select_configuration([c2])
+    assert res2["status"] == "selected", res2
+    return {"name": "selector_conf_latency_limit", "ok": True,
+            "status": res["status"], "conf": res["conf"]}
+
+
 # ---------- Проверки основного правила двух секунд ----------
 
 def check_main_rule_two_seconds():
-    # Основное правило: K_main = round(fps * 2.0). Проверяем достижение
-    # двух секунд и разрыв непрерывности на синтетической трассе.
+    # Основное правило: K_main = round(fps * 2.0) последовательных
+    # наблюдений вне ROI. Проверяем достижение двух секунд и разрыв
+    # непрерывности на синтетической трассе.
     fps = 20.0
     k_main = int(round(fps * P.MAIN_MIN_EVENT_SECONDS))
     assert k_main == 40, k_main
@@ -705,13 +735,13 @@ def check_main_rule_two_seconds():
     # Ровно K_main кадров вне ROI подряд -> подтверждается
     spec_cont = [(1, False)] * k_main
     log_cont = run_event_log(_trace(spec_cont), gap_frames=100,
-                             min_frames=k_main)
+                             min_frames=k_main, consecutive_only=True)
     assert len(_opens(log_cont, 1)) == 1, _opens(log_cont, 1)
 
     # K_main - 1 кадров вне ROI -> не подтверждается
     spec_short = [(1, False)] * (k_main - 1)
     log_short = run_event_log(_trace(spec_short), gap_frames=100,
-                              min_frames=k_main)
+                              min_frames=k_main, consecutive_only=True)
     assert _opens(log_short, 1) == [], _opens(log_short, 1)
 
     # Разрыв непрерывности: два фрагмента по K_main - 1 кадров вне ROI,
@@ -721,7 +751,8 @@ def check_main_rule_two_seconds():
     spec_gap = ([(1, False)] * (k_main - 1)
                 + [(-1, False)] * gap
                 + [(1, False)] * (k_main - 1))
-    log_gap = EventLog(gap_frames=2, min_event_frames=k_main)
+    log_gap = EventLog(gap_frames=2, min_event_frames=k_main,
+                       consecutive_only=True)
     for i, (tid, in_cw) in enumerate(spec_gap):
         if tid == -1:
             log_gap.update(i, [])
@@ -748,7 +779,8 @@ def check_main_rule_gap_frames():
     spec = ([(1, False)] * (k_main - 1)
             + [(-1, False)] * gap
             + [(1, False)] * (k_main - 1))
-    log = EventLog(gap_frames=2, min_event_frames=k_main)
+    log = EventLog(gap_frames=2, min_event_frames=k_main,
+                   consecutive_only=True)
     for i, (tid, in_cw) in enumerate(spec):
         if tid == -1:
             log.update(i, [])
@@ -761,6 +793,52 @@ def check_main_rule_gap_frames():
     assert _opens(log, 1) == [], _opens(log, 1)
     return {"name": "main_rule_gap_frames", "ok": True, "k": k_main,
             "durations": durations}
+
+
+def check_main_rule_single_gap():
+    # Один пропуск при конфигурации run_pilot.py (GAP_FRAMES = 10,
+    # K_main = 40 при 20.0 FPS): пропуск сбрасывает накопление, поэтому
+    # 40 наблюдений с одним пропущенным кадром НЕ подтверждают событие —
+    # последовательных наблюдений меньше K_main. Старый подсчёт
+    # наблюдений (через пропуски) на той же трассе подтвердил бы.
+    fps = 20.0
+    k_main = int(round(fps * P.MAIN_MIN_EVENT_SECONDS))
+    assert k_main == 40, k_main
+
+    # 39 наблюдений + 1 пропуск + 1 наблюдение = 40 наблюдений вне ROI,
+    # максимум последовательных = 39 -> event_open не выдаётся
+    spec = [(1, False)] * 39 + [(-1, False)] + [(1, False)]
+    log = EventLog(P.GAP_FRAMES, k_main, consecutive_only=True)
+    for i, (tid, in_cw) in enumerate(spec):
+        log.update(i, [] if tid == -1 else [(tid, (0.0, 0.0), in_cw)])
+    log.finalize(len(spec) - 1)
+    assert _opens(log, 1) == [], _opens(log, 1)
+    # пропуск (1 кадр <= GAP_FRAMES) событие не закрывает: одно событие,
+    # длительность = 40 наблюдений
+    assert len(log.events) == 1, log.events
+    assert log.events[0].duration == 40, log.events[0].duration
+
+    # Контраст: отладочный подсчёт наблюдений на той же трассе
+    # подтвердил бы событие (40 >= K_main)
+    log_old = EventLog(P.GAP_FRAMES, k_main)
+    for i, (tid, in_cw) in enumerate(spec):
+        log_old.update(i, [] if tid == -1 else [(tid, (0.0, 0.0), in_cw)])
+    log_old.finalize(len(spec) - 1)
+    assert len(_opens(log_old, 1)) == 1, _opens(log_old, 1)
+
+    # После сброса накопление продолжается и снова достигает K_main:
+    # ещё 39 последовательных наблюдений -> одно event_open
+    spec2 = spec + [(1, False)] * 39
+    log2 = EventLog(P.GAP_FRAMES, k_main, consecutive_only=True)
+    for i, (tid, in_cw) in enumerate(spec2):
+        log2.update(i, [] if tid == -1 else [(tid, (0.0, 0.0), in_cw)])
+    log2.finalize(len(spec2) - 1)
+    assert len(_opens(log2, 1)) == 1, _opens(log2, 1)
+
+    return {"name": "main_rule_single_gap", "ok": True,
+            "gap_frames": P.GAP_FRAMES, "k_main": k_main,
+            "opens_with_single_gap": 0, "duration": 40,
+            "opens_after_reset": 1, "opens_old_counting": 1}
 
 
 # ---------- Оценка на эталоне (полный путь) ----------
@@ -969,8 +1047,10 @@ def _evaluate_journal(tag, main=False):
         note = ("пространственная проверка пропущена для части эталона: "
                 "у соответствующих событий нет boxes")
     elif main:
-        note = (f"основное правило двух секунд: K_main = {min_frames} кадров "
-                "(пересчёт от source_fps в latency_<tag>.json); предсказание, "
+        note = (f"основное правило двух секунд: K_main = {min_frames} "
+                "ПОСЛЕДОВАТЕЛЬНЫХ наблюдений вне ROI, пропуск наблюдения "
+                "сбрасывает накопление (пересчёт от source_fps в "
+                "latency_<tag>.json); предсказание, "
                 "целиком лежащее вне размеченного span, засчитывается ни как "
                 "верное, ни как ложное (out_of_reference_span); знаменатель — "
                 "только размеченные кадры эталона")
@@ -1040,8 +1120,10 @@ def run_checks():
                check_selector_requires_defined_conf,
                check_selector_stable_tie,
                check_selector_accepts_under_limit,
+               check_selector_conf_latency_limit,
                check_main_rule_two_seconds,
                check_main_rule_gap_frames,
+               check_main_rule_single_gap,
                _check_example_runs,
                _check_two_null_models_separated):
         try:
@@ -1069,7 +1151,9 @@ def main():
             "main_min_event_seconds": P.MAIN_MIN_EVENT_SECONDS,
             "latency_limit_ms": P.LATENCY_LIMIT_MS,
             "note": "сокращённая ветвь с единым conf, без размерного фильтра; "
-                    "основное правило 2 с отдельно от отладочного порога",
+                    "основное правило: K_main ПОСЛЕДОВАТЕЛЬНЫХ наблюдений вне "
+                    "ROI, пропуск сбрасывает накопление; отдельно от "
+                    "отладочного порога",
         },
         "checks": checks,
         "reference": evaluate_on_reference(),
