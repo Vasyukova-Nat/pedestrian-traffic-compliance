@@ -33,6 +33,10 @@
      эталон без сопоставленного TP -> FN. Предсказания, целиком лежащие
      вне reference_span эталона, -> out_of_reference_span (не FP):
      разметки там нет, судить не по чему.
+
+Оценка выполняется по 2-м журналам каждой выгрузки:
+  - отладочный журнал notifications_<tag>.csv;
+  - основной журнал двух секунд notifications_<tag>_main.csv.
 """
 
 import csv
@@ -810,21 +814,45 @@ def _read_frames_boxes(path, start_frame, end_frame, track_id):
     return boxes or None
 
 
-def load_predicted(tag):
+def _main_threshold_frames(tag):
+    """K_main = round(source_fps * MAIN_MIN_EVENT_SECONDS) кадров.
+    source_fps берётся из latency_<tag>.json; None, если не задан."""
+    path = P.run_paths(tag)["latency"]
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        latency = json.load(f)
+    fps = latency.get("source_fps")
+    if not fps:
+        return None
+    return int(round(float(fps) * P.MAIN_MIN_EVENT_SECONDS))
+
+
+def load_predicted(tag, main=False, min_frames=None):
     """Подтверждённые уведомления (event_open), длительность >= порога.
     Связь с событием — по самостоятельному event_id (не по кадру/track_id).
-    Покадровые рамки предсказания подтягиваются из frames_<tag>.csv."""
+    Покадровые рамки предсказания подтягиваются из frames_<tag>.csv.
+    main=True — читаются журналы *_main.csv (основное правило двух секунд);
+    порог длительности передаётся в min_frames (None — MIN_EVENT_FRAMES)."""
     paths = P.run_paths(tag)
-    notifs = _read_notifications(paths["notifications"])
-    events = _read_events(paths["events"])
+    if main:
+        nt_path = paths["notifications"].replace(".csv", "_main.csv")
+        ev_path = paths["events"].replace(".csv", "_main.csv")
+    else:
+        nt_path = paths["notifications"]
+        ev_path = paths["events"]
+    notifs = _read_notifications(nt_path)
+    events = _read_events(ev_path)
     by_id = {e["event_id"]: e for e in events}
+    if min_frames is None:
+        min_frames = P.MIN_EVENT_FRAMES
     preds = []
     pred_boxes = {}
     for i, n in enumerate(notifs):
         ev = by_id.get(n["event_id"])
         if ev is None:
             continue
-        if ev["duration"] < P.MIN_EVENT_FRAMES:
+        if ev["duration"] < min_frames:
             continue
         rid = f"pred_{i}"
         preds.append({
@@ -874,11 +902,51 @@ def _ref_rows_and_boxes():
     return refs, ref_boxes
 
 
-def _evaluate_tag(tag):
-    """Полная оценка одной выгрузки на эталоне.
-    Возвращает dict с метриками, признаком диагностического режима,
-    протоколом разметки и учётом кадров без эталонной рамки."""
-    preds, pred_boxes = load_predicted(tag)
+def _classification_detail(cls, preds, refs):
+    """Пораз-Eventная разбивка классификации: не только числа, но и
+    event_id (track_id, кадры) TP, FP, дублей, out_of_reference_span
+    и FN."""
+    pred_by_rid = {p["row_id"]: p for p in preds}
+    ref_by_rid = {r["row_id"]: r for r in refs}
+
+    def _row(r):
+        return {"event_id": r["event_id"], "track_id": r["track_id"],
+                "start_frame": r["start_frame"], "end_frame": r["end_frame"]}
+
+    return {
+        "tp": [{"event_id": t["pred"]["event_id"],
+                "track_id": t["pred"]["track_id"],
+                "start_frame": t["pred"]["start_frame"],
+                "end_frame": t["pred"]["end_frame"],
+                "ref_event_id": t["ref"]["event_id"]}
+               for t in cls["tp"]],
+        "fp": [_row(pred_by_rid[rid]) for rid in cls["fp"]],
+        "dup": [_row(pred_by_rid[rid]) for rid in cls["dup"]],
+        "out_of_reference_span": [_row(pred_by_rid[rid])
+                                  for rid in cls["out_of_reference_span"]],
+        "fn": [_row(ref_by_rid[rid]) for rid in cls["fn"]],
+    }
+
+
+def _evaluate_journal(tag, main=False):
+    """Полная оценка ОДНОГО журнала выгрузки на эталоне.
+    main=False — отладочный журнал (порог MIN_EVENT_FRAMES);
+    main=True — основной журнал двух секунд (порог K_main из source_fps
+    в latency_<tag>.json). Возвращает метрики с режимом порога,
+    пораз-Eventной разбивкой (classification) и примечанием."""
+    nt_path = P.run_paths(tag)["notifications"]
+    if main:
+        k_main = _main_threshold_frames(tag)
+        if k_main is None:
+            return {"tag": tag, "available": False,
+                    "note": "source_fps не задан в latency_<tag>.json — "
+                            "K_main не вычислить, основной журнал не оценён"}
+        min_frames = k_main
+        nt_path = nt_path.replace(".csv", "_main.csv")
+    else:
+        min_frames = P.MIN_EVENT_FRAMES
+
+    preds, pred_boxes = load_predicted(tag, main=main, min_frames=min_frames)
     refs, ref_boxes = _ref_rows_and_boxes()
 
     has_boxes = [rid for rid, b in ref_boxes.items() if b]
@@ -897,8 +965,27 @@ def _evaluate_tag(tag):
 
     cls = classify(preds, refs, pred_boxes=pred_boxes, ref_boxes=ref_boxes)
     metrics = _metrics(cls, len(preds), len(refs))
+    if spatial_skipped:
+        note = ("пространственная проверка пропущена для части эталона: "
+                "у соответствующих событий нет boxes")
+    elif main:
+        note = (f"основное правило двух секунд: K_main = {min_frames} кадров "
+                "(пересчёт от source_fps в latency_<tag>.json); предсказание, "
+                "целиком лежащее вне размеченного span, засчитывается ни как "
+                "верное, ни как ложное (out_of_reference_span); знаменатель — "
+                "только размеченные кадры эталона")
+    else:
+        note = (f"отладочный порог: K = {min_frames} кадров "
+                f"(MIN_EVENT_FRAMES); эталонных событий: {len(refs)}; числа "
+                "иллюстративны и не являются доказательством преимущества "
+                "при основном правиле двух секунд — основной журнал "
+                "оценивается отдельно (main_run); знаменатель — только "
+                "размеченные кадры эталона")
     metrics.update({
         "tag": tag,
+        "threshold_mode": "main_2s" if main else "debug",
+        "threshold_frames": min_frames,
+        "source_notifications": os.path.basename(nt_path),
         "diagnostic": bool(spatial_skipped),
         "spatial": "skipped" if spatial_skipped else "checked",
         "annotation_protocol": refs[0].get("annotation_protocol")
@@ -908,11 +995,18 @@ def _evaluate_tag(tag):
         "ref_unannotated_frames": ref_unannotated,
         "unannotated_frames_reason": refs[0].get("unannotated_frames_reason")
             if refs else None,
-        "note": ("пространственная проверка пропущена для части эталона: "
-                 "у соответствующих событий нет boxes" if spatial_skipped
-                 else "полная оценка: временная и пространственная проверка; "
-                      "знаменатель — только размеченные кадры эталона"),
+        "classification": _classification_detail(cls, preds, refs),
+        "note": note,
     })
+    return metrics
+
+
+def _evaluate_tag(tag):
+    """Полная оценка одной выгрузки на эталоне: отладочный журнал
+    (MIN_EVENT_FRAMES) и отдельно основной журнал двух секунд (main_run),
+    чтобы отчёт соответствовал журналам *_main.csv из логов прогона."""
+    metrics = _evaluate_journal(tag, main=False)
+    metrics["main_run"] = _evaluate_journal(tag, main=True)
     return metrics
 
 
