@@ -150,13 +150,15 @@ REFERENCE_EVENTS = [
     },
 ]
 
-# ----- Две сопоставимые выгрузки пилота: conf=0.5 (baseline) и conf=0.2 (proposed) -----
+# ----- Две выгрузки пилота: conf=0.5 (baseline) и conf=0.2 (контрольный
+# прогон с пониженным порогом). proposed — конфигурация, выбранная
+# канонической процедурой и прошедшая все ограничения. -----
 CONF_BASELINE = 0.5
-CONF_PROPOSED = 0.2
+CONF_CONTROL = 0.2
 
 RUNS = {
     "conf05": {"conf": CONF_BASELINE, "tag": "conf05"},
-    "conf02": {"conf": CONF_PROPOSED, "tag": "conf02"},
+    "conf02": {"conf": CONF_CONTROL, "tag": "conf02"},
 }
 
 
@@ -180,9 +182,10 @@ def select_configuration(candidates):
       - допуск 200 мс: p95 И max <= LATENCY_LIMIT_MS; проверяется и на
         уровне пары «архитектура-imgsz», и у итогового conf — conf с
         p95 или max выше лимита не проходит отбор и proposed не назначается;
-      - максимизация (recall, precision, -fp_count);
-      - при полном равенстве метрик — устойчивый МИНИМУМ по полному
-        config_id = (architecture, imgsz, conf), не зависящий от порядка строк;
+      - максимизация recall; при равенстве — меньший p95, затем большее
+        precision, затем меньшее fp_count;
+      - затем устойчивый МИНИМУМ по полному config_id = (architecture,
+        imgsz, conf), не зависящий от порядка строк;
       - требуются определённые recall, precision и итоговый conf,
         иначе статус fallback (proposed не назначается).
     """
@@ -201,8 +204,9 @@ def select_configuration(candidates):
                 "reason": "ни один кандидат не прошёл ограничение 200 мс"}
 
     def _conf_of(c):
-        """Выбор conf внутри кандидата по (recall, precision, fp, p95),
-        затем по conf. Возвращает dict или None. Допуск 200 мс применяется
+        """Выбор conf внутри кандидата в том же порядке, что и для
+        конфигураций: (recall, p95, precision, fp), затем conf как часть
+        config_id. Возвращает dict или None. Допуск 200 мс применяется
         и к итоговому conf: до выбора отсеиваются conf с p95 или max выше
         лимита, поэтому недопустимый вариант не назначается proposed."""
         confs = c.get("conf_candidates") or []
@@ -221,9 +225,9 @@ def select_configuration(candidates):
             r = x.get("recall"); p = x.get("precision")
             return (
                 r if r is not None else float("-inf"),
+                -float(x.get("latency_p95_ms", float("inf"))),
                 p if p is not None else float("-inf"),
                 -int(x.get("fp_count", 0)),
-                -float(x.get("latency_p95_ms", float("inf"))),
                 -float(x.get("conf", 0.0)),
             )
         return max(admissible, key=_key_conf)
@@ -250,17 +254,15 @@ def select_configuration(candidates):
                 "reason": "метрики/conf на эталоне не определены или итоговый "
                           "conf не прошёл допуск 200 мс; proposed не назначается"}
 
-    # 2) сначала максимизируем метрики, затем при ПОЛНОМ равенстве
-    #    берём лексикографически МИНИМАЛЬНЫЙ полный config_id
-    #    (устойчиво к порядку строк)
+    # 2) сначала максимизируем метрики (recall, затем p95, precision, fp),
+    #    затем при ПОЛНОМ равенстве берём лексикографически МИНИМАЛЬНЫЙ
+    #    полный config_id (устойчиво к порядку строк)
     def _metric_key(c):
-        conf = _conf_of(c)
         return (
             c["recall"],
+            -float(c.get("latency_p95_ms", float("inf"))),
             c["precision"],
             -int(c.get("fp_count", 0)),
-            # при равенстве метрик — меньший conf предпочтителен
-            -float(conf["conf"]),
         )
 
     best_metric = max(defined, key=_metric_key)
@@ -284,8 +286,9 @@ def select_configuration(candidates):
             "architecture": cid[0], "imgsz": cid[1], "conf": cid[2],
             "config_id": cid,
             "reason": "выбрана конфигурация с максимальным recall "
-                      "при допуске 200 мс (p95 и max); при полном "
-                      "равенстве — минимальный полный config_id"}
+                      "при допуске 200 мс (p95 и max); при равенстве — "
+                      "меньший p95, больший precision, меньший fp, затем "
+                      "минимальный полный config_id"}
 
 
 os.makedirs(PILOT_DIR, exist_ok=True)

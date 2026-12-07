@@ -430,6 +430,50 @@ def check_notification_event_link():
             "preds_loaded": len(preds), "same_track_id": True}
 
 
+def check_journals_replay():
+    """Воспроизводимость журналов: прогон frames_<tag>.csv через EventLog
+    должен совпасть с сохранёнными событиями и уведомлениями в обоих
+    журналах (отладочном и основном 2 с) для каждой выгрузки."""
+    checked = 0
+    for tag in P.RUNS:
+        paths = P.run_paths(tag)
+        if not os.path.exists(paths["latency"]) or \
+                not os.path.exists(paths["frames"]):
+            continue
+        with open(paths["latency"], encoding="utf-8") as f:
+            latency = json.load(f)
+        n_frames = latency["warmup_frames"] + latency["measured_frames"]
+        per_frame = {}
+        with open(paths["frames"], encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                per_frame.setdefault(int(row["frame"]), []).append(
+                    (int(row["track_id"]),
+                     (float(row["cx"]), float(row["cy"])),
+                     bool(int(row["in_crosswalk"]))))
+        k_main = _main_threshold_frames(tag)
+        for main in (False, True):
+            log = EventLog(P.GAP_FRAMES,
+                           k_main if main else P.MIN_EVENT_FRAMES,
+                           consecutive_only=main)
+            for fr in range(n_frames):
+                log.update(fr, per_frame.get(fr, []))
+            log.finalize(n_frames - 1)
+            ev_path = paths["events"]
+            nt_path = paths["notifications"]
+            if main:
+                ev_path = ev_path.replace(".csv", "_main.csv")
+                nt_path = nt_path.replace(".csv", "_main.csv")
+            assert _read_events(ev_path) == [ev.as_dict() for ev in log.events], \
+                f"{tag} main={main}: события не совпали"
+            with open(nt_path, encoding="utf-8") as f:
+                saved = [(int(r["frame"]), int(r["track_id"]), r["kind"],
+                          int(r["event_id"])) for r in csv.DictReader(f)]
+            assert saved == log.notifications, \
+                f"{tag} main={main}: уведомления не совпали"
+            checked += 1
+    return {"name": "journals_replay", "ok": True, "checked": checked}
+
+
 # ---------- Проверки назначения событий ----------
 
 def _pred(pid, tid, s, e):
@@ -720,6 +764,25 @@ def check_selector_conf_latency_limit():
     assert res2["status"] == "selected", res2
     return {"name": "selector_conf_latency_limit", "ok": True,
             "status": res["status"], "conf": res["conf"]}
+
+
+def check_selector_conf_vs_config_id():
+    # При равных метриках меньший conf у одного кандидата и меньший полный
+    # config_id у другого ведут к разным вариантам — решает config_id
+    # (конфликт меньшего conf и меньшего идентификатора проверен)
+    common = dict(recall=0.9, precision=0.8, fp_count=0,
+                  latency_p95_ms=150.0, latency_max_ms=180.0)
+    a = _cand("yolov8s", 640, 150.0, 180.0, 0.9, 0.8,
+              conf_candidates=[dict(conf=0.2, **common)])
+    b = _cand("yolov8n", 480, 150.0, 180.0, 0.9, 0.8,
+              conf_candidates=[dict(conf=0.3, **common)])
+    r1 = P.select_configuration([a, b])
+    r2 = P.select_configuration([b, a])
+    for r in (r1, r2):
+        assert r["status"] == "selected", r
+        assert r["config_id"] == ("yolov8n", 480, 0.3), r["config_id"]
+    return {"name": "selector_conf_vs_config_id", "ok": True,
+            "config_id": list(r1["config_id"]), "stable_under_reverse": True}
 
 
 # ---------- Проверки основного правила двух секунд ----------
@@ -1111,6 +1174,7 @@ def run_checks():
                check_boundary_plus_minus_one, check_track_gap,
                check_no_duplicate_notification, check_two_events_same_person,
                check_notification_event_link,
+               check_journals_replay,
                check_spatial_denominator, check_unannotated_not_counted,
                check_out_of_reference_span, check_duration_priority,
                check_tie_by_row_id, check_competing_assignment,
@@ -1121,6 +1185,7 @@ def run_checks():
                check_selector_stable_tie,
                check_selector_accepts_under_limit,
                check_selector_conf_latency_limit,
+               check_selector_conf_vs_config_id,
                check_main_rule_two_seconds,
                check_main_rule_gap_frames,
                check_main_rule_single_gap,
