@@ -10,12 +10,21 @@ start_frame — первый кадр вне ROI, end_frame — последни
 Кадр возврата в ROI в длительность не входит.
 
 Уведомление (event_open) выдаётся не в момент технического открытия
-кандидата, а при подтверждении: когда длительность события достигает
-MIN_EVENT_FRAMES. Техническое открытие кандидата пишется отдельным
-типом записи "event_candidate". Каждое событие получает самостоятельный
-event_id; уведомление event_open ссылается на него, поэтому связь
-уведомление→событие не зависит от того, совпадает ли кадр подтверждения
-с start_frame.
+кандидата, а при подтверждении. Техническое открытие кандидата пишется
+отдельным типом записи "event_candidate". Каждое событие получает
+самостоятельный event_id; уведомление event_open ссылается на него,
+поэтому связь уведомление→событие не зависит от того, совпадает ли
+кадр подтверждения с start_frame.
+
+Порог подтверждения задаётся min_event_frames и зависит от режима
+(consecutive_only):
+  - отладочный режим (consecutive_only=False): подтверждение, когда
+    длительность события (число реально наблюдавшихся кадров вне ROI)
+    достигает min_event_frames; накопление идёт даже через пропуски;
+  - основное правило двух секунд (consecutive_only=True): подтверждение
+    при min_event_frames ПОСЛЕДОВАТЕЛЬНЫХ наблюдениях вне ROI; пропуск
+    наблюдения сбрасывает накопление (короткий пропуск событие не
+    закрывает, но обнуляет счётчик последовательных наблюдений).
 
 Пропуски трека: короткие пропуски (< GAP_FRAMES) не продлевают событие
 и не входят в длительность; длительность считается по числу кадров,
@@ -34,6 +43,7 @@ class Event:
         self.centers = [center]
         self.close_reason = None
         self.frames_outside = 1   # число кадров, реально наблюдавшихся вне ROI
+        self.consecutive_outside = 1  # число ПОСЛЕДОВАТЕЛЬНЫХ наблюдений вне ROI
         self.last_outside_frame = start_frame
         self.notified = False
 
@@ -54,9 +64,12 @@ class Event:
 
 
 class EventLog:
-    def __init__(self, gap_frames, min_event_frames):
+    def __init__(self, gap_frames, min_event_frames, consecutive_only=False):
         self.gap_frames = gap_frames
         self.min_event_frames = min_event_frames
+        # True — основное правило: подтверждение по K ПОСЛЕДОВАТЕЛЬНЫХ
+        # наблюдений вне ROI; пропуск наблюдения сбрасывает накопление
+        self.consecutive_only = consecutive_only
         self.open = {}         # track_id -> Event
         self.last_seen = {}    # track_id -> frame_idx (любое наблюдение)
         self.events = []       # закрытые события
@@ -88,11 +101,20 @@ class EventLog:
                     ev = self.open[track_id]
                     ev.centers.append(center)
                     ev.frames_outside += 1
+                    if frame_idx - ev.last_outside_frame == 1:
+                        ev.consecutive_outside += 1
+                    else:
+                        # пропуск наблюдения: накопление последовательных
+                        # кадров сбрасывается
+                        ev.consecutive_outside = 1
                     ev.last_outside_frame = frame_idx
 
                 ev = self.open[track_id]
-                # подтверждение уведомления при достижении порога
-                if not ev.notified and ev.duration >= self.min_event_frames:
+                # подтверждение уведомления при достижении порога:
+                # в режиме consecutive_only — по последовательным наблюдениям
+                confirmed = (ev.consecutive_outside if self.consecutive_only
+                             else ev.duration)
+                if not ev.notified and confirmed >= self.min_event_frames:
                     ev.notified = True
                     self.notifications.append(
                         (frame_idx, track_id, "event_open", ev.event_id))

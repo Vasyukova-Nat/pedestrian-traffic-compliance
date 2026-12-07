@@ -9,10 +9,14 @@ python pilot/evaluator.py     # проверки оценщика, отчёт
 ## Конфигурация
 - Две выгрузки: conf=0.5 (baseline) и conf=0.2 (proposed), остальное общее.
 - Отладочный порог `MIN_EVENT_FRAMES = 5` (0.25 с при 20 FPS) — только отладка.
-- Основное правило: `MAIN_MIN_EVENT_SECONDS = 2.0`, `K_main = round(fps*2.0)`.
-  Проверяется отдельно на синтетических трассах (`main_rule_two_seconds`,
-  `main_rule_gap_frames`); результаты отладочного режима на него не переносятся.
-- Допуск задержки: `LATENCY_LIMIT_MS = 200` (p95 и max).
+- Основное правило: `MAIN_MIN_EVENT_SECONDS = 2.0`, `K_main = round(fps*2.0)`
+  ПОСЛЕДОВАТЕЛЬНЫХ наблюдений вне ROI; пропуск наблюдения сбрасывает
+  накопление. Проверяется на синтетических трассах (`main_rule_two_seconds`,
+  `main_rule_gap_frames`, `main_rule_single_gap` — один пропуск при
+  конфигурации run_pilot); результаты отладочного режима на него не
+  переносятся.
+- Допуск задержки: `LATENCY_LIMIT_MS = 200` (p95 и max), проверяется и у
+  итогового conf: недопустимый conf proposed не назначается.
 - `after_conf_threshold` — боксы после порога уверенности; это не отдельный
   замер «до NMS» (Ultralytics не отдаёт промежуточный выход до NMS).
 
