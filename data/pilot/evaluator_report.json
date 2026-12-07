@@ -63,6 +63,11 @@
       "same_track_id": true
     },
     {
+      "name": "journals_replay",
+      "ok": true,
+      "checked": 4
+    },
+    {
       "name": "spatial_denominator",
       "ok": true,
       "one_of_ten_rejected": true,
@@ -154,6 +159,16 @@
       "ok": true,
       "status": "fallback",
       "conf": null
+    },
+    {
+      "name": "selector_conf_vs_config_id",
+      "ok": true,
+      "config_id": [
+        "yolov8n",
+        480,
+        0.3
+      ],
+      "stable_under_reverse": true
     },
     {
       "name": "main_rule_two_seconds",
