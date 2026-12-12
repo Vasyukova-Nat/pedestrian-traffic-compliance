@@ -6,6 +6,7 @@ import cv2
 import time
 import numpy as np
 from selenium import webdriver
+from selenium.common.exceptions import WebDriverException
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
@@ -22,7 +23,18 @@ chrome_options.add_argument("--disable-gpu")
 chrome_options.add_argument("--window-size=1280,720")  # вместо 1920,1080
 
 driver = webdriver.Chrome(options=chrome_options)
-driver.get(URL)
+
+# Сервер камеры может быть недоступен: повторяем подключение с паузами
+max_attempts = 5
+for attempt in range(1, max_attempts + 1):
+    try:
+        driver.get(URL)
+        break
+    except WebDriverException as e:
+        print(f"Попытка {attempt}/{max_attempts}: сервер недоступен ({e.__class__.__name__})")
+        if attempt == max_attempts:
+            raise
+        time.sleep(15)
 
 try:
     WebDriverWait(driver, 40).until( # Ждем загрузки видео
