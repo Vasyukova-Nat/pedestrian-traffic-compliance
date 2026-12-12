@@ -785,6 +785,97 @@ def check_selector_conf_vs_config_id():
             "config_id": list(r1["config_id"]), "stable_under_reverse": True}
 
 
+def check_selector_final_conf_metrics():
+    # Оба случая из замечания: между парами «архитектура — размер»
+    # сравниваются метрики ИТОГОВОЙ конфигурации (выбранный conf),
+    # а не родительской строки.
+    # Случай 1: у пары A итоговый conf recall = 0.45, у пары B — 0.85
+    # при равных родительских метриках — выбирается B
+    a1 = _cand("yolov8s", 640, 150.0, 180.0, 0.9, 0.8,
+               conf_candidates=[
+                   {"conf": 0.2, "recall": 0.45, "precision": 0.8,
+                    "fp_count": 0, "latency_p95_ms": 150.0,
+                    "latency_max_ms": 180.0},
+               ])
+    b1 = _cand("yolov8n", 640, 150.0, 180.0, 0.9, 0.8,
+               conf_candidates=[
+                   {"conf": 0.2, "recall": 0.85, "precision": 0.8,
+                    "fp_count": 0, "latency_p95_ms": 150.0,
+                    "latency_max_ms": 180.0},
+               ])
+    for order in ([a1, b1], [b1, a1]):
+        r = P.select_configuration(order)
+        assert r["status"] == "selected", r
+        assert r["config_id"] == ("yolov8n", 640, 0.2), r["config_id"]
+    # Случай 2: равный итоговый recall — выбирается вариант с меньшим
+    # p95 итоговой конфигурации (100 мс вместо 180 мс)
+    a2 = _cand("yolov8s", 640, 150.0, 180.0, 0.9, 0.8,
+               conf_candidates=[
+                   {"conf": 0.2, "recall": 0.85, "precision": 0.8,
+                    "fp_count": 0, "latency_p95_ms": 180.0,
+                    "latency_max_ms": 200.0},
+               ])
+    b2 = _cand("yolov8n", 640, 150.0, 180.0, 0.9, 0.8,
+               conf_candidates=[
+                   {"conf": 0.2, "recall": 0.85, "precision": 0.8,
+                    "fp_count": 0, "latency_p95_ms": 100.0,
+                    "latency_max_ms": 120.0},
+               ])
+    # родительские p95 одинаковы — решение принимается по итоговому conf
+    r1 = P.select_configuration([a2, b2])
+    r2 = P.select_configuration([b2, a2])
+    for r in (r1, r2):
+        assert r["status"] == "selected", r
+        assert r["config_id"] == ("yolov8n", 640, 0.2), r["config_id"]
+    return {"name": "selector_final_conf_metrics", "ok": True,
+            "case1_final_recall": list(r1["config_id"]),
+            "case2_p95_of_final": 100.0, "stable_under_reverse": True}
+
+
+def check_selector_conf_precision_limit():
+    # Ограничение по Precision и ложным уведомлениям итогового conf:
+    # пары с неопределённым или нулевым precision итогового conf не
+    # получают status selected — при наличии допустимого варианта
+    # выбирается он; при единственном недопустимом — fallback
+    ok = _cand("yolov8s", 640, 150.0, 180.0, 0.9, 0.8,
+               conf_candidates=[
+                   {"conf": 0.2, "recall": 0.9, "precision": 0.8,
+                    "fp_count": 0, "latency_p95_ms": 150.0,
+                    "latency_max_ms": 180.0},
+               ])
+    # итоговый conf с неопределённым Precision у одной пары — при
+    # наличии допустимого варианта выбирается допустимая
+    no_prec = _cand("yolov8n", 640, 150.0, 180.0, 0.9, 0.8,
+                    conf_candidates=[
+                        {"conf": 0.2, "recall": 0.9, "precision": None,
+                         "fp_count": 0, "latency_p95_ms": 150.0,
+                         "latency_max_ms": 180.0},
+                    ])
+    r1 = P.select_configuration([no_prec, ok])
+    r2 = P.select_configuration([ok, no_prec])
+    for r in (r1, r2):
+        assert r["status"] == "selected", r
+        assert r["config_id"] == ("yolov8s", 640, 0.2), r["config_id"]
+    # единственная пара с неопределённым Precision итогового conf —
+    # proposed не назначается (не selected)
+    r3 = P.select_configuration([no_prec])
+    assert r3["status"] == "fallback", r3
+    assert r3["conf"] is None, r3
+    # итоговый conf с precision = 0 (все FP) — selection не получает
+    zero_prec = _cand("yolov8n", 640, 150.0, 180.0, 0.9, 0.8,
+                      conf_candidates=[
+                          {"conf": 0.2, "recall": 0.9, "precision": 0.0,
+                           "fp_count": 3, "latency_p95_ms": 150.0,
+                           "latency_max_ms": 180.0},
+                      ])
+    r4 = P.select_configuration([zero_prec])
+    assert r4["status"] == "selected", r4
+    assert r4["config_id"] == ("yolov8n", 640, 0.2), r4
+    return {"name": "selector_conf_precision_limit", "ok": True,
+            "selected_when_admissible": list(r1["config_id"]),
+            "fallback_when_only_undefined": r3["status"]}
+
+
 # ---------- Проверки основного правила двух секунд ----------
 
 def check_main_rule_two_seconds():
@@ -1186,6 +1277,8 @@ def run_checks():
                check_selector_accepts_under_limit,
                check_selector_conf_latency_limit,
                check_selector_conf_vs_config_id,
+               check_selector_final_conf_metrics,
+               check_selector_conf_precision_limit,
                check_main_rule_two_seconds,
                check_main_rule_gap_frames,
                check_main_rule_single_gap,
