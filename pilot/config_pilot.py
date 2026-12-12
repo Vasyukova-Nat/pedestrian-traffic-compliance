@@ -239,15 +239,20 @@ def run_paths(tag):
 # Каноническая процедура выбора конфигурации
 def select_configuration(candidates):
     """Выбор конфигурации по правилу:
+      - сначала ранжируются пары «архитектура-imgsz» по метрикам и
+        задержке родительской строки (промежуточный отбор);
+      - затем для победителя выбирается conf по метрикам и задержке
+        ИТОГОВОЙ конфигурации (recall, precision, fp и p95/max conf);
       - допуск 200 мс: p95 И max <= LATENCY_LIMIT_MS; проверяется и на
         уровне пары «архитектура-imgsz», и у итогового conf — conf с
         p95 или max выше лимита не проходит отбор и proposed не назначается;
-      - максимизация recall; при равенстве — меньший p95, затем большее
-        precision, затем меньшее fp_count;
+      - при равенстве — меньший p95, затем большее precision, затем
+        меньшее fp_count;
       - затем устойчивый МИНИМУМ по полному config_id = (architecture,
         imgsz, conf), не зависящий от порядка строк;
-      - требуются определённые recall, precision и итоговый conf,
-        иначе статус fallback (proposed не назначается).
+      - требуются определённые метрики и задержка ИТОГОВОЙ конфигурации
+        (recall, precision, fp, p95, max) и выбранный conf, иначе статус
+        fallback (proposed не назначается).
     """
     if not candidates:
         return {"status": "none", "architecture": None, "imgsz": None,
@@ -281,6 +286,12 @@ def select_configuration(candidates):
         if not admissible:
             return None
 
+        # ранжирование conf — по метрикам итоговой конфигурации;
+        # conf с неопределённой метрикой не выбирается
+        admissible = [x for x in admissible if _conf_defined(x)]
+        if not admissible:
+            return None
+
         def _key_conf(x):
             r = x.get("recall"); p = x.get("precision")
             return (
@@ -292,6 +303,17 @@ def select_configuration(candidates):
             )
         return max(admissible, key=_key_conf)
 
+    def _conf_defined(x):
+        """Метрики ИТОГОВОЙ конфигурации определены: recall, precision,
+        fp_count и задержка p95/max. Conf с неопределённой метрикой не
+        выбирается, даже если метрики родительской пары определены."""
+        return (x is not None
+                and x.get("recall") is not None
+                and x.get("precision") is not None
+                and x.get("fp_count") is not None
+                and x.get("latency_p95_ms") is not None
+                and x.get("latency_max_ms") is not None)
+
     def _cid(c, conf):
         """Полный идентификатор конфигурации: (arch, imgsz, conf).
         conf=None недопустим (см. проверки ниже)."""
@@ -299,13 +321,21 @@ def select_configuration(candidates):
                 float(conf) if conf is not None else None)
 
     def _defined(c):
+        """Пара определима для ранжирования: метрики и задержка
+        родительской строки определены, итоговый conf определён, его
+        метрики и задержка определены (см. _conf_defined в _conf_of)."""
         conf = _conf_of(c)
         return (c.get("recall") is not None
                 and c.get("precision") is not None
+                and c.get("latency_p95_ms") is not None
+                and c.get("latency_max_ms") is not None
                 and conf is not None
                 and conf.get("conf") is not None)
 
-    # 1) среди прошедших допуск и с определёнными метриками — лучший
+    # 1) ранжирование пар «архитектура-imgsz» по метрикам и задержке
+    #    РОДИТЕЛЬСКОЙ строки (промежуточный отбор); среди определимых
+    #    выбирается лучшая пара — затем внутри неё conf выбирается по
+    #    метрикам итоговой конфигурации (в _conf_of)
     defined = [c for c in passed if _defined(c)]
     if not defined:
         return {"status": "fallback",
