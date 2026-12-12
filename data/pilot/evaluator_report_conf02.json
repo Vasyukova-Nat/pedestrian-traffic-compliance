@@ -1,12 +1,12 @@
 {
-  "tp": 1,
+  "tp": 2,
   "fp": 2,
   "fn": 0,
   "dup": 0,
-  "out_of_reference_span": 2,
+  "out_of_reference_span": 1,
   "predicted": 5,
-  "reference": 1,
-  "precision": 0.3333333333333333,
+  "reference": 2,
+  "precision": 0.5,
   "recall": 1.0,
   "tag": "conf02",
   "threshold_mode": "debug",
@@ -23,6 +23,13 @@
   "unannotated_frames_reason": "вне непрерывного размеченного фрагмента 131..195",
   "classification": {
     "tp": [
+      {
+        "event_id": 2,
+        "track_id": 5,
+        "start_frame": 51,
+        "end_frame": 92,
+        "ref_event_id": 4
+      },
       {
         "event_id": 4,
         "track_id": 7,
@@ -52,27 +59,21 @@
         "track_id": 4,
         "start_frame": 8,
         "end_frame": 36
-      },
-      {
-        "event_id": 2,
-        "track_id": 5,
-        "start_frame": 51,
-        "end_frame": 92
       }
     ],
     "fn": []
   },
-  "note": "отладочный порог: K = 5 кадров (MIN_EVENT_FRAMES); эталонных событий: 1; числа иллюстративны и не являются доказательством преимущества при основном правиле двух секунд — основной журнал оценивается отдельно (main_run); знаменатель — только размеченные кадры эталона",
+  "note": "отладочный порог: K = 5 кадров (MIN_EVENT_FRAMES); эталонных событий: 2; числа иллюстративны и не являются доказательством преимущества при основном правиле двух секунд — основной журнал оценивается отдельно (main_run); знаменатель — только размеченные кадры эталона",
   "main_run": {
-    "tp": 0,
+    "tp": 1,
     "fp": 0,
     "fn": 1,
     "dup": 0,
-    "out_of_reference_span": 1,
+    "out_of_reference_span": 0,
     "predicted": 1,
-    "reference": 1,
-    "precision": null,
-    "recall": 0.0,
+    "reference": 2,
+    "precision": 1.0,
+    "recall": 0.5,
     "tag": "conf02",
     "threshold_mode": "main_2s",
     "threshold_frames": 40,
@@ -87,17 +88,18 @@
     "ref_unannotated_frames": 0,
     "unannotated_frames_reason": "вне непрерывного размеченного фрагмента 131..195",
     "classification": {
-      "tp": [],
-      "fp": [],
-      "dup": [],
-      "out_of_reference_span": [
+      "tp": [
         {
           "event_id": 2,
           "track_id": 5,
           "start_frame": 51,
-          "end_frame": 92
+          "end_frame": 92,
+          "ref_event_id": 4
         }
       ],
+      "fp": [],
+      "dup": [],
+      "out_of_reference_span": [],
       "fn": [
         {
           "event_id": 3,
