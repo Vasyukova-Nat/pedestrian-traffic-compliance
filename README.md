@@ -44,11 +44,11 @@ python main.py
 
 4) Запустить только захват видео с камеры
 ```
-python -m src.selenium_video_recorder
+python src/selenium_video_recorder.py
 ```
 5) Запустить только детекцию (по готовому видео из data/captured/)
 ```
-python -m src.marking_and_detection
+python src/marking_and_detection.py
 ```
 
 ## Пилот и оценщик
