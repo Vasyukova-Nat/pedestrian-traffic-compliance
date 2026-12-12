@@ -171,6 +171,27 @@
       "stable_under_reverse": true
     },
     {
+      "name": "selector_final_conf_metrics",
+      "ok": true,
+      "case1_final_recall": [
+        "yolov8n",
+        640,
+        0.2
+      ],
+      "case2_p95_of_final": 100.0,
+      "stable_under_reverse": true
+    },
+    {
+      "name": "selector_conf_precision_limit",
+      "ok": true,
+      "selected_when_admissible": [
+        "yolov8s",
+        640,
+        0.2
+      ],
+      "fallback_when_only_undefined": "fallback"
+    },
+    {
       "name": "main_rule_two_seconds",
       "ok": true,
       "fps": 20.0,
