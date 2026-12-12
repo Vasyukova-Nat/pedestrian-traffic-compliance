@@ -23,6 +23,10 @@ python pilot/evaluator.py     # проверки оценщика, отчёт
   переносятся.
 - Допуск задержки: `LATENCY_LIMIT_MS = 200` (p95 и max), проверяется и у
   итогового conf: недопустимый conf proposed не назначается.
+- Ранжирование — по метрикам ИТОГОВОЙ конфигурации (выбранного conf),
+  а не родительской строки; conf с неопределённым Precision не получает
+  selected (проверки `selector_final_conf_metrics`,
+  `selector_conf_precision_limit`).
 - `after_conf_threshold` — боксы после порога уверенности; это не отдельный
   замер «до NMS» (Ultralytics не отдаёт промежуточный выход до NMS).
   `after_nms` получает те же рамки из того же выхода модели — не два
