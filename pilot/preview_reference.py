@@ -2,7 +2,7 @@
 
 Читает SOURCE_VIDEO и REFERENCE_EVENTS из pilot/config_pilot.py,
 рисует эталонные рамки, ref_id/track_id и полигон ROI, сохраняет
-data/pilot/reference_preview.mp4. Окно показывается, если доступно.
+data/experiment/reference_preview.mp4 (для пилота - data/pilot/). Окно показывается, если доступно.
 
 Запуск:
     python pilot/preview_reference.py
@@ -54,7 +54,7 @@ def main():
     h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
 
-    out_path = os.path.join(P.PILOT_DIR, "reference_preview.mp4")
+    out_path = os.path.join(P.OUTPUT_DIR, "reference_preview.mp4")
     out = cv2.VideoWriter(out_path, cv2.VideoWriter_fourcc(*"mp4v"),
                           fps, (w, h))
 

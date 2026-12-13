@@ -2,7 +2,7 @@
 
 ## Команда запуска
 ```
-python pilot/run_pilot.py     # прогон видео, артефакты в data/detected/pilot/
+python pilot/run_pilot.py     # прогон видео, артефакты в data/experiment/ (для пилота - в data/pilot/)
 python pilot/evaluator.py     # проверки оценщика, отчёт
 ```
 
@@ -32,7 +32,7 @@ python pilot/evaluator.py     # проверки оценщика, отчёт
   `after_nms` получает те же рамки из того же выхода модели — не два
   независимых замера.
 
-## Выгрузки (data/pilot/)
+## Выгрузки (data/experiment/ и data/pilot/)
 - `frames_<tag>.csv`, `events_<tag>.csv`, `notifications_<tag>.csv`,
   `latency_<tag>.json`, `pilot_annotated_<tag>.mp4`
 - Основной журнал 2 с: `events_<tag>_main.csv`, `notifications_<tag>_main.csv`

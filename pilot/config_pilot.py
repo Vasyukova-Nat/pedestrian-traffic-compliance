@@ -54,13 +54,14 @@ SOURCE_VIDEO = VIDEO_PATH
 MODEL_PATH = YOLO_MODEL_PATH
 CROSSWALK = crosswalk_coordinates
 
-# Куда пишем артефакты пилота
-PILOT_DIR = os.path.join(DATA_DIR, "pilot")
-FRAMES_CSV = os.path.join(PILOT_DIR, "frames.csv")
-EVENTS_CSV = os.path.join(PILOT_DIR, "events.csv")
-LATENCY_JSON = os.path.join(PILOT_DIR, "latency.json")
-ANNOTATED_VIDEO = os.path.join(PILOT_DIR, "pilot_annotated.mp4")
-REPORT_JSON = os.path.join(PILOT_DIR, "evaluator_report.json")
+EXPERIMENT_DIR = os.path.join(DATA_DIR, "experiment") # папка для сохранения результатов основного эксперимента
+PILOT_DIR = os.path.join(DATA_DIR, "pilot") # папка для сохранения результатов пилота
+OUTPUT_DIR = EXPERIMENT_DIR # куда пишем артефакты основного эксперимента. При необходимости перезаписать результаты пилота поменять на PILOT_DIR
+FRAMES_CSV = os.path.join(OUTPUT_DIR, "frames.csv")
+EVENTS_CSV = os.path.join(OUTPUT_DIR, "events.csv")
+LATENCY_JSON = os.path.join(OUTPUT_DIR, "latency.json")
+ANNOTATED_VIDEO = os.path.join(OUTPUT_DIR, "pilot_annotated.mp4")
+REPORT_JSON = os.path.join(OUTPUT_DIR, "evaluator_report.json")
 
 # Размеченный вручную короткий фрагмент (эталон)
 REFERENCE_EVENTS = [
@@ -225,14 +226,14 @@ RUNS = {
 def run_paths(tag):
     """Пути артефактов для конкретной выгрузки (по тегу)."""
     return {
-        "dir": PILOT_DIR,
-        "frames": os.path.join(PILOT_DIR, f"frames_{tag}.csv"),
-        "events": os.path.join(PILOT_DIR, f"events_{tag}.csv"),
-        "notifications": os.path.join(PILOT_DIR, f"notifications_{tag}.csv"),
-        "latency": os.path.join(PILOT_DIR, f"latency_{tag}.json"),
-        "annotated": os.path.join(PILOT_DIR, f"pilot_annotated_{tag}.mp4"),
+        "dir": OUTPUT_DIR,
+        "frames": os.path.join(OUTPUT_DIR, f"frames_{tag}.csv"),
+        "events": os.path.join(OUTPUT_DIR, f"events_{tag}.csv"),
+        "notifications": os.path.join(OUTPUT_DIR, f"notifications_{tag}.csv"),
+        "latency": os.path.join(OUTPUT_DIR, f"latency_{tag}.json"),
+        "annotated": os.path.join(OUTPUT_DIR, f"pilot_annotated_{tag}.mp4"),
         # отдельный отчёт по каждой выгрузке
-        "report": os.path.join(PILOT_DIR, f"evaluator_report_{tag}.json"),
+        "report": os.path.join(OUTPUT_DIR, f"evaluator_report_{tag}.json"),
     }
 
 
@@ -381,4 +382,4 @@ def select_configuration(candidates):
                       "минимальный полный config_id"}
 
 
-os.makedirs(PILOT_DIR, exist_ok=True)
+os.makedirs(OUTPUT_DIR, exist_ok=True)

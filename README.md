@@ -56,7 +56,7 @@ python src/marking_and_detection.py
 Пилот — сокращённая ветвь с единым порогом уверенности, без размерно-зависимого фильтра; полный адаптивный тракт в пилоте не проверяется. Запуск:
 
 ```
-python pilot/run_pilot.py     # прогон видео, артефакты в data/pilot/
+python pilot/run_pilot.py     # прогон видео, артефакты в data/experiment/ (для пилота - в data/pilot/)
 python pilot/evaluator.py     # синтетические проверки и, при заполненном эталоне, оценка
 ```
 
@@ -75,7 +75,8 @@ pedestrian-crosswalk-detector/
 ├── data/
 │ ├── captured/                   # Захваченные видео с камеры
 │ ├── detected/                   # Видео с результатами детекции
-│ └── pilot/                      # Артефакты пилота
+│ ├── pilot/                      # Артефакты пилота
+│ └── experiment/                 # Артефакты основного эксперимента
 │
 ├── models/                       # Модели YOLO
 │ ├── yolov8s.pt                  # Модель детекции
