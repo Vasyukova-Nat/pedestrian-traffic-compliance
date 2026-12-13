@@ -1,13 +1,13 @@
 {
-  "tp": 0,
-  "fp": 1,
-  "fn": 2,
+  "tp": 2,
+  "fp": 4,
+  "fn": 3,
   "dup": 0,
-  "out_of_reference_span": 8,
+  "out_of_reference_span": 3,
   "predicted": 9,
-  "reference": 2,
-  "precision": 0.0,
-  "recall": 0.0,
+  "reference": 5,
+  "precision": 0.3333333333333333,
+  "recall": 0.4,
   "tag": "conf05",
   "threshold_mode": "debug",
   "threshold_frames": 5,
@@ -16,35 +16,29 @@
   "spatial": "checked",
   "annotation_protocol": "manual, blind to conf05/conf02 outputs",
   "reference_span": [
-    131,
-    195
+    1520,
+    1598
   ],
   "ref_unannotated_frames": 0,
-  "unannotated_frames_reason": "вне непрерывного размеченного фрагмента 131..195",
+  "unannotated_frames_reason": "вне непрерывного размеченного фрагмента 1520..1598",
   "classification": {
-    "tp": [],
-    "fp": [
-      {
-        "event_id": 1,
-        "track_id": 2,
-        "start_frame": 85,
-        "end_frame": 96
-      }
-    ],
-    "dup": [],
-    "out_of_reference_span": [
+    "tp": [
       {
         "event_id": 7,
         "track_id": 8,
         "start_frame": 1520,
-        "end_frame": 1584
+        "end_frame": 1584,
+        "ref_event_id": 5
       },
       {
         "event_id": 8,
         "track_id": 9,
         "start_frame": 1550,
-        "end_frame": 1616
-      },
+        "end_frame": 1616,
+        "ref_event_id": 6
+      }
+    ],
+    "fp": [
       {
         "event_id": 9,
         "track_id": 10,
@@ -64,6 +58,21 @@
         "end_frame": 1760
       },
       {
+        "event_id": 15,
+        "track_id": 16,
+        "start_frame": 2283,
+        "end_frame": 2291
+      }
+    ],
+    "dup": [],
+    "out_of_reference_span": [
+      {
+        "event_id": 1,
+        "track_id": 2,
+        "start_frame": 85,
+        "end_frame": 96
+      },
+      {
         "event_id": 14,
         "track_id": 15,
         "start_frame": 1776,
@@ -74,40 +83,40 @@
         "track_id": 14,
         "start_frame": 1768,
         "end_frame": 1837
-      },
-      {
-        "event_id": 15,
-        "track_id": 16,
-        "start_frame": 2283,
-        "end_frame": 2291
       }
     ],
     "fn": [
       {
-        "event_id": 3,
-        "track_id": 3,
-        "start_frame": 131,
-        "end_frame": 195
+        "event_id": 7,
+        "track_id": 31,
+        "start_frame": 1700,
+        "end_frame": 1766
       },
       {
-        "event_id": 4,
-        "track_id": 5,
-        "start_frame": 51,
-        "end_frame": 92
+        "event_id": 8,
+        "track_id": 35,
+        "start_frame": 2283,
+        "end_frame": 2364
+      },
+      {
+        "event_id": 9,
+        "track_id": 39,
+        "start_frame": 2598,
+        "end_frame": 2602
       }
     ]
   },
-  "note": "отладочный порог: K = 5 кадров (MIN_EVENT_FRAMES); эталонных событий: 2; числа иллюстративны и не являются доказательством преимущества при основном правиле двух секунд — основной журнал оценивается отдельно (main_run); знаменатель — только размеченные кадры эталона",
+  "note": "отладочный порог: K = 5 кадров (MIN_EVENT_FRAMES); эталонных событий: 5; числа иллюстративны и не являются доказательством преимущества при основном правиле двух секунд — основной журнал оценивается отдельно (main_run); знаменатель — только размеченные кадры эталона",
   "main_run": {
-    "tp": 0,
+    "tp": 2,
     "fp": 0,
-    "fn": 2,
+    "fn": 3,
     "dup": 0,
-    "out_of_reference_span": 2,
+    "out_of_reference_span": 0,
     "predicted": 2,
-    "reference": 2,
-    "precision": null,
-    "recall": 0.0,
+    "reference": 5,
+    "precision": 1.0,
+    "recall": 0.4,
     "tag": "conf05",
     "threshold_mode": "main_2s",
     "threshold_frames": 20,
@@ -116,41 +125,49 @@
     "spatial": "checked",
     "annotation_protocol": "manual, blind to conf05/conf02 outputs",
     "reference_span": [
-      131,
-      195
+      1520,
+      1598
     ],
     "ref_unannotated_frames": 0,
-    "unannotated_frames_reason": "вне непрерывного размеченного фрагмента 131..195",
+    "unannotated_frames_reason": "вне непрерывного размеченного фрагмента 1520..1598",
     "classification": {
-      "tp": [],
-      "fp": [],
-      "dup": [],
-      "out_of_reference_span": [
+      "tp": [
         {
           "event_id": 7,
           "track_id": 8,
           "start_frame": 1520,
-          "end_frame": 1584
+          "end_frame": 1584,
+          "ref_event_id": 5
         },
         {
           "event_id": 8,
           "track_id": 9,
           "start_frame": 1550,
-          "end_frame": 1616
+          "end_frame": 1616,
+          "ref_event_id": 6
         }
       ],
+      "fp": [],
+      "dup": [],
+      "out_of_reference_span": [],
       "fn": [
         {
-          "event_id": 3,
-          "track_id": 3,
-          "start_frame": 131,
-          "end_frame": 195
+          "event_id": 7,
+          "track_id": 31,
+          "start_frame": 1700,
+          "end_frame": 1766
         },
         {
-          "event_id": 4,
-          "track_id": 5,
-          "start_frame": 51,
-          "end_frame": 92
+          "event_id": 8,
+          "track_id": 35,
+          "start_frame": 2283,
+          "end_frame": 2364
+        },
+        {
+          "event_id": 9,
+          "track_id": 39,
+          "start_frame": 2598,
+          "end_frame": 2602
         }
       ]
     },
