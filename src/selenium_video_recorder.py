@@ -14,7 +14,7 @@ from selenium.webdriver.support import expected_conditions as EC
 from config import URL, OUTPUT_FILE
 
 
-DURATION_SECONDS = 40
+DURATION_SECONDS = 720
 FRAME_RATE = 10  # Частота кадров. Рекомендуется 10.
 
 chrome_options = Options() # Настройки Selenium
