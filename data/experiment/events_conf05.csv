@@ -1,0 +1,17 @@
+event_id,track_id,start_frame,end_frame,duration,close_reason
+2,3,90,90,1,returned_to_crosswalk
+4,4,95,95,1,returned_to_crosswalk
+1,2,85,96,6,track_lost
+3,3,93,96,4,track_lost
+5,5,164,167,4,track_lost
+6,6,576,576,1,track_lost
+9,10,1560,1577,9,track_lost
+7,8,1520,1584,58,track_lost
+10,11,1589,1590,2,track_lost
+8,9,1550,1616,47,track_lost
+11,12,1678,1710,23,track_lost
+12,13,1748,1760,13,track_lost
+14,15,1776,1835,44,returned_to_crosswalk
+13,14,1768,1837,43,returned_to_crosswalk
+15,16,2283,2291,8,track_lost
+16,17,2339,2342,3,track_lost

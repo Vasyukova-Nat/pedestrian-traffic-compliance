@@ -1,0 +1,618 @@
+{
+  "config": {
+    "conf": 0.2,
+    "iou": 0.7,
+    "imgsz": 640,
+    "classes": [
+      0
+    ],
+    "tracker_name": "bytetrack.yaml",
+    "tracker_params": {
+      "track_activation_threshold": 0.25,
+      "minimum_matching_threshold": 0.8,
+      "minimum_consecutive_frames": 2,
+      "lost_track_buffer": 30
+    },
+    "gap_frames": 10,
+    "debug_min_event_frames": 5,
+    "main_min_event_seconds": 2.0,
+    "latency_limit_ms": 200.0,
+    "note": "сокращённая ветвь с единым conf, без размерного фильтра; основное правило: K_main ПОСЛЕДОВАТЕЛЬНЫХ наблюдений вне ROI, пропуск сбрасывает накопление; отдельно от отладочного порога"
+  },
+  "checks": [
+    {
+      "name": "short_event",
+      "ok": true,
+      "duration": 3,
+      "opens": 0
+    },
+    {
+      "name": "boundary_duration",
+      "ok": true,
+      "duration": 5,
+      "opens": 1
+    },
+    {
+      "name": "boundary_plus_minus_one",
+      "ok": true,
+      "durations": [
+        4,
+        6
+      ]
+    },
+    {
+      "name": "track_gap",
+      "ok": true,
+      "close_reason": "track_lost",
+      "duration": 3
+    },
+    {
+      "name": "no_duplicate_notification",
+      "ok": true,
+      "notifications": 1
+    },
+    {
+      "name": "two_events_same_person",
+      "ok": true,
+      "events": 2
+    },
+    {
+      "name": "notification_event_link",
+      "ok": true,
+      "preds_loaded": 2,
+      "same_track_id": true
+    },
+    {
+      "name": "journals_replay",
+      "ok": true,
+      "checked": 4
+    },
+    {
+      "name": "spatial_denominator",
+      "ok": true,
+      "one_of_ten_rejected": true,
+      "five_of_ten_accepted": true
+    },
+    {
+      "name": "unannotated_not_counted",
+      "ok": true,
+      "inter": 10,
+      "good": 5,
+      "ref_unannotated": 5
+    },
+    {
+      "name": "out_of_reference_span",
+      "ok": true,
+      "excluded": 2
+    },
+    {
+      "name": "duration_priority",
+      "ok": true,
+      "chosen": "B_short"
+    },
+    {
+      "name": "tie_by_row_id",
+      "ok": true,
+      "tp_row_id": "pred_a"
+    },
+    {
+      "name": "competing_assignment",
+      "ok": true,
+      "assigned": [
+        [
+          "p1",
+          "B"
+        ],
+        [
+          "p2",
+          "A"
+        ]
+      ]
+    },
+    {
+      "name": "identical_duplicates",
+      "ok": true,
+      "tp": 1,
+      "dup": 1
+    },
+    {
+      "name": "short_overlap",
+      "ok": true
+    },
+    {
+      "name": "unmatched_notification",
+      "ok": true
+    },
+    {
+      "name": "duration_filter",
+      "ok": true,
+      "filtered_out": 1
+    },
+    {
+      "name": "selector_rejects_over_limit",
+      "ok": true,
+      "status": "none"
+    },
+    {
+      "name": "check_selector_requires_defined_conf",
+      "ok": true,
+      "status": "fallback",
+      "conf": null
+    },
+    {
+      "name": "selector_stable_tie",
+      "ok": true,
+      "config_id": [
+        "yolov8n",
+        640,
+        0.2
+      ]
+    },
+    {
+      "name": "selector_accepts_under_limit",
+      "ok": true,
+      "status": "selected",
+      "conf": 0.2
+    },
+    {
+      "name": "selector_conf_latency_limit",
+      "ok": true,
+      "status": "fallback",
+      "conf": null
+    },
+    {
+      "name": "selector_conf_vs_config_id",
+      "ok": true,
+      "config_id": [
+        "yolov8n",
+        480,
+        0.3
+      ],
+      "stable_under_reverse": true
+    },
+    {
+      "name": "selector_final_conf_metrics",
+      "ok": true,
+      "case1_final_recall": [
+        "yolov8n",
+        640,
+        0.2
+      ],
+      "case2_p95_of_final": 100.0,
+      "stable_under_reverse": true
+    },
+    {
+      "name": "selector_conf_precision_limit",
+      "ok": true,
+      "selected_when_admissible": [
+        "yolov8s",
+        640,
+        0.2
+      ],
+      "fallback_when_only_undefined": "fallback"
+    },
+    {
+      "name": "main_rule_two_seconds",
+      "ok": true,
+      "fps": 20.0,
+      "k_main": 40,
+      "synthetic_opens_continuous": 1,
+      "synthetic_opens_with_gap": 0
+    },
+    {
+      "name": "main_rule_gap_frames",
+      "ok": true,
+      "k": 40,
+      "durations": [
+        39,
+        39
+      ]
+    },
+    {
+      "name": "main_rule_single_gap",
+      "ok": true,
+      "gap_frames": 10,
+      "k_main": 40,
+      "opens_with_single_gap": 0,
+      "duration": 40,
+      "opens_after_reset": 1,
+      "opens_old_counting": 1
+    },
+    {
+      "name": "stats_bootstrap_example",
+      "ok": true,
+      "n_blocks_used": null,
+      "conditional": true,
+      "details": [
+        "ratio_of_sums_example",
+        "conditional_achievable",
+        "mixed_empty_nonempty",
+        "two_null_models_separated"
+      ]
+    },
+    {
+      "name": "two_null_models_separated",
+      "ok": true,
+      "ci_role": "confirmatory_weak_h0",
+      "p_role": "exploratory"
+    }
+  ],
+  "reference": {
+    "reference_events": 2,
+    "per_run": {
+      "conf05": {
+        "tp": 0,
+        "fp": 1,
+        "fn": 2,
+        "dup": 0,
+        "out_of_reference_span": 8,
+        "predicted": 9,
+        "reference": 2,
+        "precision": 0.0,
+        "recall": 0.0,
+        "tag": "conf05",
+        "threshold_mode": "debug",
+        "threshold_frames": 5,
+        "source_notifications": "notifications_conf05.csv",
+        "diagnostic": false,
+        "spatial": "checked",
+        "annotation_protocol": "manual, blind to conf05/conf02 outputs",
+        "reference_span": [
+          131,
+          195
+        ],
+        "ref_unannotated_frames": 0,
+        "unannotated_frames_reason": "вне непрерывного размеченного фрагмента 131..195",
+        "classification": {
+          "tp": [],
+          "fp": [
+            {
+              "event_id": 1,
+              "track_id": 2,
+              "start_frame": 85,
+              "end_frame": 96
+            }
+          ],
+          "dup": [],
+          "out_of_reference_span": [
+            {
+              "event_id": 7,
+              "track_id": 8,
+              "start_frame": 1520,
+              "end_frame": 1584
+            },
+            {
+              "event_id": 8,
+              "track_id": 9,
+              "start_frame": 1550,
+              "end_frame": 1616
+            },
+            {
+              "event_id": 9,
+              "track_id": 10,
+              "start_frame": 1560,
+              "end_frame": 1577
+            },
+            {
+              "event_id": 11,
+              "track_id": 12,
+              "start_frame": 1678,
+              "end_frame": 1710
+            },
+            {
+              "event_id": 12,
+              "track_id": 13,
+              "start_frame": 1748,
+              "end_frame": 1760
+            },
+            {
+              "event_id": 14,
+              "track_id": 15,
+              "start_frame": 1776,
+              "end_frame": 1835
+            },
+            {
+              "event_id": 13,
+              "track_id": 14,
+              "start_frame": 1768,
+              "end_frame": 1837
+            },
+            {
+              "event_id": 15,
+              "track_id": 16,
+              "start_frame": 2283,
+              "end_frame": 2291
+            }
+          ],
+          "fn": [
+            {
+              "event_id": 3,
+              "track_id": 3,
+              "start_frame": 131,
+              "end_frame": 195
+            },
+            {
+              "event_id": 4,
+              "track_id": 5,
+              "start_frame": 51,
+              "end_frame": 92
+            }
+          ]
+        },
+        "note": "отладочный порог: K = 5 кадров (MIN_EVENT_FRAMES); эталонных событий: 2; числа иллюстративны и не являются доказательством преимущества при основном правиле двух секунд — основной журнал оценивается отдельно (main_run); знаменатель — только размеченные кадры эталона",
+        "main_run": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 2,
+          "dup": 0,
+          "out_of_reference_span": 2,
+          "predicted": 2,
+          "reference": 2,
+          "precision": null,
+          "recall": 0.0,
+          "tag": "conf05",
+          "threshold_mode": "main_2s",
+          "threshold_frames": 20,
+          "source_notifications": "notifications_conf05_main.csv",
+          "diagnostic": false,
+          "spatial": "checked",
+          "annotation_protocol": "manual, blind to conf05/conf02 outputs",
+          "reference_span": [
+            131,
+            195
+          ],
+          "ref_unannotated_frames": 0,
+          "unannotated_frames_reason": "вне непрерывного размеченного фрагмента 131..195",
+          "classification": {
+            "tp": [],
+            "fp": [],
+            "dup": [],
+            "out_of_reference_span": [
+              {
+                "event_id": 7,
+                "track_id": 8,
+                "start_frame": 1520,
+                "end_frame": 1584
+              },
+              {
+                "event_id": 8,
+                "track_id": 9,
+                "start_frame": 1550,
+                "end_frame": 1616
+              }
+            ],
+            "fn": [
+              {
+                "event_id": 3,
+                "track_id": 3,
+                "start_frame": 131,
+                "end_frame": 195
+              },
+              {
+                "event_id": 4,
+                "track_id": 5,
+                "start_frame": 51,
+                "end_frame": 92
+              }
+            ]
+          },
+          "note": "основное правило двух секунд: K_main = 20 ПОСЛЕДОВАТЕЛЬНЫХ наблюдений вне ROI, пропуск наблюдения сбрасывает накопление (пересчёт от source_fps в latency_<tag>.json); предсказание, целиком лежащее вне размеченного span, засчитывается ни как верное, ни как ложное (out_of_reference_span); знаменатель — только размеченные кадры эталона"
+        }
+      },
+      "conf02": {
+        "tp": 0,
+        "fp": 2,
+        "fn": 2,
+        "dup": 0,
+        "out_of_reference_span": 12,
+        "predicted": 14,
+        "reference": 2,
+        "precision": 0.0,
+        "recall": 0.0,
+        "tag": "conf02",
+        "threshold_mode": "debug",
+        "threshold_frames": 5,
+        "source_notifications": "notifications_conf02.csv",
+        "diagnostic": false,
+        "spatial": "checked",
+        "annotation_protocol": "manual, blind to conf05/conf02 outputs",
+        "reference_span": [
+          131,
+          195
+        ],
+        "ref_unannotated_frames": 0,
+        "unannotated_frames_reason": "вне непрерывного размеченного фрагмента 131..195",
+        "classification": {
+          "tp": [],
+          "fp": [
+            {
+              "event_id": 1,
+              "track_id": 21,
+              "start_frame": 85,
+              "end_frame": 96
+            },
+            {
+              "event_id": 5,
+              "track_id": 24,
+              "start_frame": 164,
+              "end_frame": 168
+            }
+          ],
+          "dup": [],
+          "out_of_reference_span": [
+            {
+              "event_id": 6,
+              "track_id": 25,
+              "start_frame": 542,
+              "end_frame": 549
+            },
+            {
+              "event_id": 7,
+              "track_id": 26,
+              "start_frame": 558,
+              "end_frame": 583
+            },
+            {
+              "event_id": 8,
+              "track_id": 27,
+              "start_frame": 1520,
+              "end_frame": 1598
+            },
+            {
+              "event_id": 9,
+              "track_id": 28,
+              "start_frame": 1550,
+              "end_frame": 1616
+            },
+            {
+              "event_id": 10,
+              "track_id": 29,
+              "start_frame": 1560,
+              "end_frame": 1582
+            },
+            {
+              "event_id": 12,
+              "track_id": 31,
+              "start_frame": 1678,
+              "end_frame": 1766
+            },
+            {
+              "event_id": 13,
+              "track_id": 32,
+              "start_frame": 1750,
+              "end_frame": 1838
+            },
+            {
+              "event_id": 14,
+              "track_id": 33,
+              "start_frame": 1752,
+              "end_frame": 1835
+            },
+            {
+              "event_id": 16,
+              "track_id": 35,
+              "start_frame": 2283,
+              "end_frame": 2298
+            },
+            {
+              "event_id": 17,
+              "track_id": 37,
+              "start_frame": 2326,
+              "end_frame": 2364
+            },
+            {
+              "event_id": 18,
+              "track_id": 36,
+              "start_frame": 2339,
+              "end_frame": 2345
+            },
+            {
+              "event_id": 19,
+              "track_id": 39,
+              "start_frame": 2598,
+              "end_frame": 2602
+            }
+          ],
+          "fn": [
+            {
+              "event_id": 3,
+              "track_id": 3,
+              "start_frame": 131,
+              "end_frame": 195
+            },
+            {
+              "event_id": 4,
+              "track_id": 5,
+              "start_frame": 51,
+              "end_frame": 92
+            }
+          ]
+        },
+        "note": "отладочный порог: K = 5 кадров (MIN_EVENT_FRAMES); эталонных событий: 2; числа иллюстративны и не являются доказательством преимущества при основном правиле двух секунд — основной журнал оценивается отдельно (main_run); знаменатель — только размеченные кадры эталона",
+        "main_run": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 2,
+          "dup": 0,
+          "out_of_reference_span": 6,
+          "predicted": 6,
+          "reference": 2,
+          "precision": null,
+          "recall": 0.0,
+          "tag": "conf02",
+          "threshold_mode": "main_2s",
+          "threshold_frames": 20,
+          "source_notifications": "notifications_conf02_main.csv",
+          "diagnostic": false,
+          "spatial": "checked",
+          "annotation_protocol": "manual, blind to conf05/conf02 outputs",
+          "reference_span": [
+            131,
+            195
+          ],
+          "ref_unannotated_frames": 0,
+          "unannotated_frames_reason": "вне непрерывного размеченного фрагмента 131..195",
+          "classification": {
+            "tp": [],
+            "fp": [],
+            "dup": [],
+            "out_of_reference_span": [
+              {
+                "event_id": 7,
+                "track_id": 26,
+                "start_frame": 558,
+                "end_frame": 583
+              },
+              {
+                "event_id": 8,
+                "track_id": 27,
+                "start_frame": 1520,
+                "end_frame": 1598
+              },
+              {
+                "event_id": 9,
+                "track_id": 28,
+                "start_frame": 1550,
+                "end_frame": 1616
+              },
+              {
+                "event_id": 12,
+                "track_id": 31,
+                "start_frame": 1678,
+                "end_frame": 1766
+              },
+              {
+                "event_id": 13,
+                "track_id": 32,
+                "start_frame": 1750,
+                "end_frame": 1838
+              },
+              {
+                "event_id": 14,
+                "track_id": 33,
+                "start_frame": 1752,
+                "end_frame": 1835
+              }
+            ],
+            "fn": [
+              {
+                "event_id": 3,
+                "track_id": 3,
+                "start_frame": 131,
+                "end_frame": 195
+              },
+              {
+                "event_id": 4,
+                "track_id": 5,
+                "start_frame": 51,
+                "end_frame": 92
+              }
+            ]
+          },
+          "note": "основное правило двух секунд: K_main = 20 ПОСЛЕДОВАТЕЛЬНЫХ наблюдений вне ROI, пропуск наблюдения сбрасывает накопление (пересчёт от source_fps в latency_<tag>.json); предсказание, целиком лежащее вне размеченного span, засчитывается ни как верное, ни как ложное (out_of_reference_span); знаменатель — только размеченные кадры эталона"
+        }
+      }
+    },
+    "note": "оценка выполнена для каждой выгрузки на одном эталоне"
+  }
+}
